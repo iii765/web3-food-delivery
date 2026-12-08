@@ -12,7 +12,7 @@ window.WEB3_FOOD_CONFIG = {
     },
     "10143": {
       chainId: 10143,
-      chainIdHex: "0x27a3",
+      chainIdHex: "0x279f",
       name: "Monad Testnet",
       rpc: "https://testnet-rpc.monad.xyz",
       currency: "MON",

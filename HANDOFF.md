@@ -86,5 +86,87 @@ npx hardhat test        # 期望：17 passing
 
 ## 9. 当前工作区状态
 
-最近一次未提交改动包含：合约分账重构、测试重写、四个前端页面同步、TEST_GUIDE 更新。
-详见 `git diff`。
+截至 `ba6f386`：工作区干净，无未提交改动，`npx hardhat test` 为 **17 passing**。
+已加入 `.gitattributes`（统一 LF）与 `.nvmrc`（Node 22），便于跨平台交接。
+
+## 10. 在另一台机器 / 另一个 Agent 上接手（Windows）
+
+### 10.1 前置
+
+- **Node 22 LTS**（仓库带 `.nvmrc`）。nvm-windows：`nvm install 22` → `nvm use 22`
+- **Git for Windows**，并执行 `git config --global core.autocrlf false`
+  （换行统一由 `.gitattributes` 的 `eol=lf` 负责，不要再让 git 二次转换）
+- **路径**：不要放 OneDrive / 桌面同步目录 / 含中文或空格的路径。
+  长路径 + 同步锁会让 Hardhat 的 `cache/` 写入报 EPERM / ENOENT。推荐 `C:\dev\web3-food-delivery`
+
+### 10.2 拉取与安装
+
+```powershell
+git clone https://github.com/iii765/web3-food-delivery.git C:\dev\web3-food-delivery
+cd C:\dev\web3-food-delivery
+npm install
+```
+
+**不要**拷贝 `node_modules/`、`artifacts/`、`cache/`：含平台相关二进制，且均已被 `.gitignore` 忽略，本地重新生成即可。
+
+### 10.3 .env（不随仓库分发）
+
+在仓库根目录新建 `.env`，只写两行：
+
+```text
+MONAD_RPC_URL=https://testnet-rpc.monad.xyz
+PRIVATE_KEY=0x<64 位十六进制私钥>
+```
+
+- 私钥必须是 `0x` + 64 位 hex，否则 Hardhat 报 `Invalid account`
+- 该私钥只用于 Monad 测试网部署，测试网钱包不要放主网资产
+- 禁止提交进仓库，禁止写进 README / 截图 / 聊天记录
+- 可选收紧权限：`icacls .env /inheritance:r /grant:r "%USERNAME%":F`
+
+### 10.4 验收门槛（不通过就不要开始改代码）
+
+```powershell
+npx hardhat test
+# 期望最后一行：17 passing
+```
+
+### 10.5 本地联调（三个终端）
+
+```powershell
+# 终端 A —— 本地链，测试期间保持运行
+npx hardhat node
+
+# 终端 B —— 部署，脚本会自动把地址写回 frontend/config.js
+npx hardhat run scripts/deploy-order.js --network localhost
+
+# 终端 C —— 前端静态服务
+node scripts/serve-frontend.js
+# 打开 http://127.0.0.1:8081
+```
+
+Windows 首次启动 node 会弹防火墙询问：**允许专用网络**访问 8545 与 8081，否则 MetaMask 连不上 `127.0.0.1:8545`。
+
+### 10.6 常见坑
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `Invalid account` | 私钥缺 `0x` 或长度不对 | 必须是 `0x` + 64 hex |
+| MetaMask 报 chainId 不一致 | 手动加过错误的网络 | 用页面上的网络切换按钮；页面用 `parseInt(chainId)` 自行算 hex |
+| Hardhat 报 `EPERM` / `ENOENT` cache | 目录被 OneDrive 同步或杀软锁定 | 换到 `C:\dev` 这类本地目录 |
+| 提交后整文件 diff | CRLF 混入 | 确认 `core.autocrlf=false` 且 `.gitattributes` 生效 |
+| `npm install` 卡住 | 网络 | `npm config set registry https://registry.npmmirror.com` |
+| 页面连不上钱包 | 防火墙拦了 8545 | 放行专用网络，或临时关闭安全软件验证 |
+
+### 10.7 与主仓库协作约定
+
+1. 同一时间只允许一个 Agent 写代码，避免双向冲突
+2. Windows 侧一律开分支（`feat/xxx` / `fix/xxx`），不直接推 `main`
+3. 改完推分支，由主仓库 review 后合并
+4. 任何合约改动必须同步 `test/OrderContract.js`，提交前 `npx hardhat test` 全绿
+5. 分账比例、手续费归属属产品决策，不得自行调整
+
+### 10.8 已知细节
+
+`frontend/config.js` 中的 `chainIdHex` 字段目前**未被页面使用**（各页面用 `parseInt(chainId).toString(16)` 自行计算）。
+该字段的值已从错误的 `0x27a3`（= 10147）修正为 `0x279f`（= 10143），如后续改用它请注意这一点。
+
