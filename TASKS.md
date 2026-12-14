@@ -59,11 +59,15 @@
 
 ## T2 · 骑手抢单质押与惩罚 【P0】
 
-**现状**
+**实施前**
 - `claimOrder` 零成本，任何人可抢任意订单，抢完不送达没有任何代价
 - 恶意抢单可以批量锁死订单，直到 T1 的超时退款才解套
 
-**目标**
+**本地实现与约定**
+
+支付原生币质押，按单锁定实际金额。主动放弃按 50% 向下取整赔顾客，剩余退骑手，不延长原配送期限。正常结算、争议裁决（包括全退）及仲裁超期均退回质押。仅未送达超时全扣。
+
+**原目标**
 - 新增 `uint256 public riderStake`（`onlyOwner` 可调，默认例如 0.01 ether 等值）
 - `claimOrder` 改为 `payable`，必须 `msg.value == riderStake`，否则 revert
 - 正常完成（`confirmReceipt` 分账）时质押全额退回骑手
@@ -72,12 +76,12 @@
 - 新增事件 `RiderStaked` / `RiderSlashed` / `RiderAbandoned`
 
 **验收标准（必须有对应测试）**
-- [ ] 质押金额不足/超额调用 `claimOrder` 均 revert
-- [ ] 正常完成后骑手拿回质押 + 配送费 90%
-- [ ] 超时退款时顾客额外收到质押
-- [ ] `abandonOrder` 后状态回到 `Accepted`，罚款金额正确，订单可被他人重新抢
-- [ ] 非骑手调用 `abandonOrder` revert
-- [ ] 原有测试全部仍通过
+- [x] 质押金额不足/超额调用 `claimOrder` 均 revert
+- [x] 正常完成后骑手拿回质押 + 配送费 90%
+- [x] 超时退款时顾客额外收到质押
+- [x] `abandonOrder` 后状态回到 `Accepted`，罚款金额正确，订单可被他人重新抢
+- [x] 非骑手调用 `abandonOrder` revert
+- [x] 原有测试全部仍通过
 
 **涉及文件**：`contracts/OrderContract.sol`、`test/OrderContract.js`、`frontend/rider.html`（质押金额展示与授权）
 
@@ -172,7 +176,7 @@
 | --- | --- | --- | --- | --- |
 | T0 工程基线 | 本地完成 | fix/t0-project-baseline | `bc5a31b`、`dc7fb36`、`94a848e` | 23 passing，四端本地联调通过 |
 | T1 超时退款 | 本地完成 | feat/t1-timeout-refund | 598cd6d | 32 passing |
-| T2 骑手质押 | 未开始 | — | — | — |
+| T2 骑手质押 | 本地完成 | feat/t2-rider-stake | 5ad7720 | 44 passing |
 | T3 争议结构化 | 本地完成 | feat/t3-dispute-resolution | 5077b31 | 40 passing |
 | T4 事件索引 | 未开始 | — | — | — |
 | T5 文档统一 | 并入 T0 | fix/t0-project-baseline | `bc5a31b`、`94a848e` | 23 passing |
