@@ -87,24 +87,28 @@
 
 ## T3 · 争议仲裁结构化（时限 + 举证 + 部分退款）【P0】
 
-**现状**
+**实施前**
 - `disputeOrder` 只把 `_reason` 打进事件，链上查不到
 - `resolveDispute` 只有二元选择：全退 or 按正常规则强制分账
 - 没有仲裁时限，争议订单可被无限期挂起
 
-**目标**
+**本地实现与约定**
+
+仲裁期固定 72 小时，双方和已指派骑手可提交公开的非敏感凭据引用。计时截止当秒允许裁决，逾期仅顾客能取回全款。退款与各收款方之和等于订单本金。
+
+**原目标**
 - `Order` 增加 `uint256 disputedAt` 与 `string disputeReason`（链上存储，允许较长字符串）
 - `resolveDispute` 改为支持部分退款：`resolveDispute(uint256 _orderId, uint256 _refundBps)`（0–10000），退款额 = `amount * _refundBps / 10000`，余额按现有 `_settleOrder` 规则分给商家/骑手/协议
 - 新增 `disputeGracePeriod`（默认 72 小时）：超时未裁决，顾客可调 `claimStaleDispute(orderId)` 取回全额
 - 取整规则必须写清并测试：各收款方金额之和不大于 `amount`，余额归协议费（或明确归某方，不得 burned）
 
 **验收标准（必须有对应测试）**
-- [ ] `_refundBps = 10000` 时顾客全额拿回、商家骑手为 0
-- [ ] `_refundBps = 0` 时等价于原「强制完成分账」
-- [ ] 中间值（如 3000）三方金额之和 == `amount`，无遗漏、无溢出
-- [ ] 未超 `disputeGracePeriod` 时 `claimStaleDispute` revert；超时后顾客可全额取回
-- [ ] `disputeReason` 可通过 `getOrder` 读回
-- [ ] 原有测试全部仍通过
+- [x] `_refundBps = 10000` 时顾客全额拿回、商家骑手为 0
+- [x] `_refundBps = 0` 时等价于原「强制完成分账」
+- [x] 中间值（如 3000）三方金额之和 == `amount`，无遗漏、无溢出
+- [x] 未超 `disputeGracePeriod` 时 `claimStaleDispute` revert；超时后顾客可全额取回
+- [x] `disputeReason` 可通过 `getOrder` 读回
+- [x] 原有测试全部仍通过
 
 **涉及文件**：`contracts/OrderContract.sol`、`test/OrderContract.js`、`frontend/admin.html`（裁决 UI 增加比例输入）
 
@@ -169,7 +173,7 @@
 | T0 工程基线 | 本地完成 | fix/t0-project-baseline | `bc5a31b`、`dc7fb36`、`94a848e` | 23 passing，四端本地联调通过 |
 | T1 超时退款 | 本地完成 | feat/t1-timeout-refund | 598cd6d | 32 passing |
 | T2 骑手质押 | 未开始 | — | — | — |
-| T3 争议结构化 | 未开始 | — | — | — |
+| T3 争议结构化 | 本地完成 | feat/t3-dispute-resolution | 5077b31 | 40 passing |
 | T4 事件索引 | 未开始 | — | — | — |
 | T5 文档统一 | 并入 T0 | fix/t0-project-baseline | `bc5a31b`、`94a848e` | 23 passing |
 | T6 Monad 验证 | 未开始 | — | — | — |
