@@ -225,6 +225,7 @@
           const connected = await orderUI.connect(window.ORDER_ABI);
           currentAccount = connected.account;
           contract = connected.contract;
+          orderUI.bindActions(contract, loadAllOrders);
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
@@ -245,6 +246,7 @@
           return;
         }
         try {
+          const now = await orderUI.chainTime(contract);
           const cnt = await contract.orderCount();
           const available = [];
           const delivering = [];
@@ -254,7 +256,7 @@
             try {
               const order = await contract.getOrder(i);
               const status = Number(order.status);
-              if (status === 1 && order.rider.toLowerCase() === ZERO_ADDR) {
+              if (status === 1 && now <= order.deliveryDeadline && order.rider.toLowerCase() === ZERO_ADDR) {
                 available.push(order);
               }
               if (status === 2 && order.rider.toLowerCase() === currentAccount) {
@@ -313,7 +315,8 @@
                   下单: ${ts.toLocaleString('zh-CN')}
                 </div>
                 <div class="order-actions">
-                  <button class="btn btn-sm btn-deliver" onclick="window.confirmDeliveryAction('${o.id}')">确认送达</button>
+                  ${orderUI.actions(o, now, 'rider')}
+                  <button ${now > o.deliveryDeadline ? 'disabled' : ''} class="btn btn-sm btn-deliver" onclick="window.confirmDeliveryAction('${o.id}')">确认送达</button>
                 </div>
               </div>`;
             });
@@ -337,6 +340,7 @@
                   <span class="status-badge status-${STATUS_NAMES[status]}">${statusText}</span>
                 </div>
                 <div class="order-meta">商家: ${shortAddr(o.merchant)}<br>用户: ${shortAddr(o.customer)}<br>总额: ${valueEth} ${currency} · 备注: ${orderUI.note(o.metadata)}<br>下单: ${ts.toLocaleString('zh-CN')}</div>
+                ${orderUI.actions(o, now, 'rider')}
                 <div class="order-reward">骑手收益: ${ethers.formatEther(rewardWei)} ${currency} (配送费的 90%)</div>
               </div>`;
             }).join('');

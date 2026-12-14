@@ -20,7 +20,7 @@ const orderUI = (() => {
   async function checkContract(contract) {
     try {
       const [merchant, rider] = await Promise.all([contract.MERCHANT_SHARE(), contract.RIDER_SHARE()]);
-      if (merchant === 90n && rider === 90n) return;
+      if (merchant === 90n && rider === 90n && await contract.RECEIPT_WINDOW() === 86400n) return;
     } catch (error) {
       if (!["BAD_DATA", "CALL_EXCEPTION"].includes(error.code)) throw error;
     }
@@ -70,5 +70,44 @@ const orderUI = (() => {
     return [...ids.slice(Math.max(0, end - pageSize), end)].reverse();
   }
 
-  return { network, bindNetworks, checkContract, connect, note, customerPage };
+  async function chainTime(contract) {
+    return BigInt((await contract.runner.provider.getBlock('latest')).timestamp);
+  }
+
+  function actions(order, now, role) {
+    const status = Number(order.status);
+    const button = (method, label) =>
+      `<button class="btn btn-sm btn-outline" data-action="${method}" data-order="${order.id}">${label}</button>`;
+    const date = timestamp => new Date(Number(timestamp) * 1000).toLocaleString('zh-CN');
+    if (status > 3) return '';
+    const delivered = status === 3;
+    const deadline = delivered ? order.deliveredAt + 86400n : order.deliveryDeadline;
+    const label = delivered ? '申诉截止' : '送达截止';
+    let html = `<div class="order-meta">${label} ${date(deadline)}</div>`;
+    if (now > deadline && status > 0) {
+      html += delivered ? button('settleUnconfirmed', '期满结算') : button('claimTimeoutRefund', '超时退款给顾客');
+    }
+    return html;
+  }
+
+  function bindActions(contract, refresh) {
+    document.addEventListener('click', async event => {
+      const button = event.target.closest('button[data-action]');
+      if (!button) return;
+      const { action, order } = button.dataset;
+      if (!['settleUnconfirmed', 'claimTimeoutRefund'].includes(action)) return;
+      button.disabled = true;
+      try {
+        const tx = await contract[action](order);
+        await tx.wait();
+        await refresh();
+      } catch (error) {
+        alert(error.shortMessage || error.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  return { chainTime, actions, bindActions, network, bindNetworks, checkContract, connect, note, customerPage };
 })();

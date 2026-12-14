@@ -25,7 +25,7 @@ describe("T0 前端", function () {
     const ui = loadUI(10143);
     expect(ui.network.currency).to.equal("MON");
     expect(loadUI(31337).network.currency).to.equal("ETH");
-    await ui.checkContract(await ethers.deployContract("OrderContract"));
+    await ui.checkContract(await ethers.deployContract("OrderContract", [7200]));
     await expect(ui.checkContract({
       MERCHANT_SHARE: async () => 85n, RIDER_SHARE: async () => 12n,
     })).to.be.rejectedWith("没有兼容的分账合约");
@@ -53,7 +53,7 @@ describe("T0 前端", function () {
         for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
       }
       const [customer, merchant] = await ethers.getSigners();
-      const order = await ethers.deployContract("OrderContract");
+      const order = await ethers.deployContract("OrderContract", [7200]);
       const client = new ethers.Contract(await order.getAddress(), abi, customer);
       const receipt = await (await client.createOrder(merchant.address, 90, 10, "test", { value: 100 })).wait();
       const event = client.interface.parseLog(receipt.logs[0]);

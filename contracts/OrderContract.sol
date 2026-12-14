@@ -15,6 +15,8 @@ contract OrderContract {
     // ============ 状态变量 ============
 
     address public owner;              // 协议管理员
+    uint256 public constant RECEIPT_WINDOW = 24 hours;
+    uint256 public deliveryTimeout;
     uint256 public orderCount;         // 总订单数
     uint256 public protocolFees;       // 累积协议费
     uint256 public constant MERCHANT_SHARE = 90; // 餐费中商家比例(%)
@@ -44,6 +46,8 @@ contract OrderContract {
         uint256 amount;         // 总金额(餐费 + 配送费，wei)
         uint256 timestamp;      // 下单时间
         OrderStatus status;
+        uint256 deliveryDeadline; // 下单时锁定，不受后续改参数影响
+        uint256 deliveredAt;
         string metadata;        // 订单详情IPFS hash / JSON string
     }
 
@@ -59,6 +63,8 @@ contract OrderContract {
     event RiderAssigned(uint256 indexed orderId, address indexed rider);
     event OrderDelivered(uint256 indexed orderId);
     event OrderCompleted(uint256 indexed orderId, uint256 merchantAmount, uint256 riderAmount, uint256 protocolAmount);
+    event DeliveryTimeoutUpdated(uint256 timeout);
+    event OrderTimedOut(uint256 indexed orderId, address indexed triggeredBy);
     event OrderCancelled(uint256 indexed orderId);
     event OrderDisputed(uint256 indexed orderId, string reason);
 
@@ -86,8 +92,21 @@ contract OrderContract {
 
     // ============ 构造函数 ============
 
-    constructor() {
+    constructor(uint256 initialTimeout) {
         owner = msg.sender;
+        setDeliveryTimeout(initialTimeout);
+    }
+
+    function setDeliveryTimeout(uint256 timeout) public onlyOwner {
+        require(timeout > 0 && timeout <= type(uint64).max, "Invalid timeout");
+        deliveryTimeout = timeout;
+        emit DeliveryTimeoutUpdated(timeout);
+    }
+
+    // 时间流逝不会自动发交易，退款被触发前也必须拦住过期履约操作。
+    modifier withinDelivery(uint256 orderId) {
+        require(block.timestamp <= orders[orderId].deliveryDeadline, "Delivery expired");
+        _;
     }
 
     // ============ 核心函数 ============
@@ -122,7 +141,9 @@ contract OrderContract {
             deliveryFee: _deliveryFee,
             amount: msg.value,
             timestamp: block.timestamp,
+            deliveryDeadline: block.timestamp + deliveryTimeout,
             status: OrderStatus.Pending,
+            deliveredAt: 0,
             metadata: _metadata
         });
 
@@ -139,6 +160,7 @@ contract OrderContract {
         external
         onlyMerchant(_orderId)
         inStatus(_orderId, OrderStatus.Pending)
+        withinDelivery(_orderId)
     {
         orders[_orderId].status = OrderStatus.Accepted;
         emit OrderAccepted(_orderId, msg.sender);
@@ -151,6 +173,7 @@ contract OrderContract {
     function claimOrder(uint256 _orderId)
         external
         inStatus(_orderId, OrderStatus.Accepted)
+        withinDelivery(_orderId)
     {
         Order storage order = orders[_orderId];
         require(msg.sender != order.customer, "Customer cannot be rider");
@@ -167,9 +190,11 @@ contract OrderContract {
     function confirmDelivery(uint256 _orderId)
         external
         inStatus(_orderId, OrderStatus.Delivering)
+        withinDelivery(_orderId)
     {
         require(msg.sender == orders[_orderId].rider, "Only assigned rider");
         orders[_orderId].status = OrderStatus.Delivered;
+        orders[_orderId].deliveredAt = block.timestamp;
         emit OrderDelivered(_orderId);
     }
 
@@ -187,6 +212,14 @@ contract OrderContract {
         _settleOrder(_orderId, order);
     }
 
+    /// @notice 送达后留满 24 小时申诉期，任何人都可代为触发原有分账。
+    function settleUnconfirmed(uint256 orderId) external inStatus(orderId, OrderStatus.Delivered) {
+        Order storage order = orders[orderId];
+        require(block.timestamp > order.deliveredAt + RECEIPT_WINDOW, "Receipt window open");
+        order.status = OrderStatus.Completed;
+        _settleOrder(orderId, order);
+    }
+
     /**
      * @notice 用户取消订单（仅在Pending状态可取消）
      */
@@ -195,14 +228,25 @@ contract OrderContract {
         onlyCustomer(_orderId)
         inStatus(_orderId, OrderStatus.Pending)
     {
-        Order storage order = orders[_orderId];
+        _cancelAndRefund(orders[_orderId]);
+    }
+
+    function claimTimeoutRefund(uint256 orderId) external {
+        Order storage order = orders[orderId];
+        require(order.status == OrderStatus.Accepted || order.status == OrderStatus.Delivering,
+            "Invalid order status");
+        require(block.timestamp > order.deliveryDeadline, "Not timed out");
+        emit OrderTimedOut(orderId, msg.sender);
+        _cancelAndRefund(order);
+    }
+
+    function _cancelAndRefund(Order storage order) internal {
         order.status = OrderStatus.Cancelled;
+        emit OrderCancelled(order.id);
 
         // 全额退款
         (bool success, ) = order.customer.call{value: order.amount}("");
         require(success, "Refund failed");
-
-        emit OrderCancelled(_orderId);
     }
 
     /**
@@ -225,6 +269,11 @@ contract OrderContract {
             "Cannot dispute at this stage"
         );
 
+        if (order.status == OrderStatus.Delivered) {
+            require(block.timestamp <= order.deliveredAt + RECEIPT_WINDOW, "Receipt window closed");
+        } else {
+            require(block.timestamp <= order.deliveryDeadline, "Delivery expired");
+        }
         order.status = OrderStatus.Disputed;
         emit OrderDisputed(_orderId, _reason);
     }
@@ -243,10 +292,7 @@ contract OrderContract {
         Order storage order = orders[_orderId];
 
         if (_refundToCustomer) {
-            order.status = OrderStatus.Cancelled;
-            (bool success, ) = order.customer.call{value: order.amount}("");
-            require(success, "Refund failed");
-            emit OrderCancelled(_orderId);
+            _cancelAndRefund(order);
         } else {
             // 强制完成分账
             order.status = OrderStatus.Completed;

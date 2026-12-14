@@ -26,7 +26,7 @@ describe("OrderContract - Web3外卖平台", function () {
 
   beforeEach(async () => {
     const OrderContract = await ethers.getContractFactory("OrderContract");
-    contract = await OrderContract.deploy();
+    contract = await OrderContract.deploy(7200);
   });
 
   describe("部署", () => {
@@ -183,6 +183,109 @@ describe("OrderContract - Web3外卖平台", function () {
     expect((await contract.getOrder(3)).status).to.equal(0);
     expect(await contract.getCustomerOrders(customer.address)).to.deep.equal([1n, 2n]);
     expect(await contract.getCustomerOrders(stranger.address)).to.deep.equal([3n]);
+  });
+
+  describe("T1 配送期限", () => {
+    async function atDeadline(delta = 0) {
+      const { deliveryDeadline } = await contract.getOrder(1);
+      await ethers.provider.send("evm_setNextBlockTimestamp", [Number(deliveryDeadline) + delta]);
+    }
+
+    beforeEach(createOrder);
+
+    it("仅管理员可改时限，拒绝无效值且不追溯已有订单", async () => {
+      expect(await contract.deliveryTimeout()).to.equal(7200);
+      await expect(contract.connect(stranger).setDeliveryTimeout(60)).to.be.revertedWith("Only owner");
+      await expect(contract.setDeliveryTimeout(0)).to.be.revertedWith("Invalid timeout");
+      await expect(contract.setDeliveryTimeout(ethers.MaxUint256)).to.be.revertedWith("Invalid timeout");
+      await expect(ethers.deployContract("OrderContract", [0])).to.be.revertedWith("Invalid timeout");
+      await expect(contract.setDeliveryTimeout(60)).to.emit(contract, "DeliveryTimeoutUpdated").withArgs(60);
+      await createOrder();
+      const [old, recent] = await Promise.all([contract.getOrder(1), contract.getOrder(2)]);
+      expect(old.deliveryDeadline - old.timestamp).to.equal(7200n);
+      expect(recent.deliveryDeadline - recent.timestamp).to.equal(60n);
+    });
+
+    it("未到期及截止当秒不能退款", async () => {
+      await contract.connect(merchant).acceptOrder(1);
+      await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Not timed out");
+      await atDeadline();
+      await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Not timed out");
+    });
+
+    it("陌生地址可触发，未分配骑手时仅顾客收回全款，单笔托管归零", async () => {
+      await contract.connect(merchant).acceptOrder(1);
+      await atDeadline(1);
+      const tx = await contract.connect(stranger).claimTimeoutRefund(1);
+      await expect(tx).to.emit(contract, "OrderTimedOut").withArgs(1, stranger.address);
+      await expect(tx).to.changeEtherBalances([customer, contract], [ORDER_AMOUNT, -ORDER_AMOUNT]);
+      expect(await ethers.provider.getBalance(await contract.getAddress())).to.equal(0);
+      expect((await contract.getOrder(1)).status).to.equal(5);
+      await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Invalid order status");
+      await expect(contract.connect(customer).confirmReceipt(1)).to.be.revertedWith("Invalid order status");
+    });
+
+    it("过期的待接单仅能由顾客取消，不能再接单", async () => {
+      await atDeadline(1);
+      await expect(contract.connect(merchant).acceptOrder(1)).to.be.revertedWith("Delivery expired");
+      await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Invalid order status");
+      await contract.connect(customer).cancelOrder(1);
+    });
+
+    it("到期后，即使尚未退款也不能再抢单或转入争议", async () => {
+      await contract.connect(merchant).acceptOrder(1);
+      await atDeadline(1);
+      await expect(contract.connect(rider).claimOrder(1)).to.be.revertedWith("Delivery expired");
+      await expect(contract.connect(merchant).disputeOrder(1, "late")).to.be.revertedWith("Delivery expired");
+    });
+
+    it("配送超时不能标记送达，退款保留其他订单托管款", async () => {
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1);
+      await atDeadline(1);
+      await expect(contract.connect(rider).confirmDelivery(1)).to.be.revertedWith("Delivery expired");
+      await expect(contract.connect(customer).claimTimeoutRefund(1))
+        .to.changeEtherBalance(customer, ORDER_AMOUNT);
+      expect(await ethers.provider.getBalance(await contract.getAddress())).to.equal(ORDER_AMOUNT);
+    });
+
+    it("截止当秒仍可送达，已送达和争议中的订单不可按配送超时退款", async () => {
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1);
+      await atDeadline();
+      await contract.connect(rider).confirmDelivery(1);
+      await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Invalid order status");
+      await contract.connect(customer).disputeOrder(1, "review");
+      await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Invalid order status");
+    });
+  });
+
+  describe("T1 送达后的 24 小时", () => {
+    let deadline;
+    beforeEach(async () => {
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1);
+      await contract.connect(rider).confirmDelivery(1);
+      deadline = Number((await contract.getOrder(1)).deliveredAt) + 86400;
+    });
+
+    it("截止当秒仍可申诉，争议阻断代结算", async () => {
+      await ethers.provider.send("evm_setNextBlockTimestamp", [deadline]);
+      await contract.connect(customer).disputeOrder(1, "wrong item");
+      await expect(contract.connect(stranger).settleUnconfirmed(1)).to.be.revertedWith("Invalid order status");
+    });
+
+    it("期满后任何人都可触发一次正常分账，不能逾期争议", async () => {
+      await ethers.provider.send("evm_setNextBlockTimestamp", [deadline]);
+      await expect(contract.settleUnconfirmed(1)).to.be.revertedWith("Receipt window open");
+      await expect(contract.connect(customer).disputeOrder(1, "late")).to.be.revertedWith("Receipt window closed");
+      await expect(contract.connect(stranger).settleUnconfirmed(1))
+        .to.emit(contract, "OrderCompleted").withArgs(1, MERCHANT_AMOUNT, RIDER_AMOUNT, PROTOCOL_AMOUNT);
+      await expect(contract.settleUnconfirmed(1)).to.be.revertedWith("Invalid order status");
+      expect(await contract.protocolFees()).to.equal(PROTOCOL_AMOUNT);
+    });
   });
 
   describe("管理功能", () => {

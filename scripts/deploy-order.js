@@ -23,7 +23,7 @@ function updateLocalFrontendConfig(address) {
 
 async function main() {
   const OrderContract = await hre.ethers.getContractFactory("OrderContract");
-  const contract = await OrderContract.deploy();
+  const contract = await OrderContract.deploy(7200);
   await contract.waitForDeployment();
 
   const address = await contract.getAddress();
@@ -35,7 +35,7 @@ async function main() {
     console.log("运行 npm run serve 后访问 http://127.0.0.1:8081/");
   } else if (hre.network.name === "monadTestnet") {
     console.log("请核对部署记录后手动同步 Monad 地址。");
-    console.log(`npx hardhat verify --network monadTestnet ${address}`);
+    console.log(`npx hardhat verify --network monadTestnet ${address} 7200`);
   }
 
   console.log(`商家：餐费 ${await contract.MERCHANT_SHARE()}%，协议 ${await contract.getFoodProtocolFee()}%`);

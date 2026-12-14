@@ -12,7 +12,7 @@ async function main() {
 
   let contract;
   if (network.name === "hardhat") {
-    contract = await ethers.deployContract("OrderContract");
+    contract = await ethers.deployContract("OrderContract", [7200]);
     await contract.waitForDeployment();
   } else {
     const address = networks["31337"].contractAddress;

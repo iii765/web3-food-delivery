@@ -240,6 +240,7 @@
           const connected = await orderUI.connect(window.ORDER_ABI);
           currentAccount = connected.account;
           contract = connected.contract;
+          orderUI.bindActions(contract, loadAllOrders);
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
@@ -260,6 +261,7 @@
           return;
         }
         try {
+          const now = await orderUI.chainTime(contract);
           const cnt = await contract.orderCount();
           const allOrders = [];
           for (let i = 1; i <= Number(cnt); i++) {
@@ -302,7 +304,8 @@
                     下单: ${ts.toLocaleString('zh-CN')}
                   </div>
                   <div class="order-actions">
-                    <button class="btn btn-sm btn-accept" onclick="window.acceptOrder('${o.id}')">接单</button>
+                    ${orderUI.actions(o, now, 'merchant')}
+                    <button ${now > o.deliveryDeadline ? 'disabled' : ''} class="btn btn-sm btn-accept" onclick="window.acceptOrder('${o.id}')">接单</button>
                   </div>
                 </div>
               `;
@@ -329,6 +332,7 @@
                   <div class="order-meta">
                     用户: ${shortAddr(o.customer)} · 总额: ${ethers.formatEther(o.amount)} ${currency}<br>
                     餐费: ${ethers.formatEther(o.foodAmount)} ${currency} · 配送费: ${ethers.formatEther(o.deliveryFee)} ${currency}<br>
+                    ${orderUI.actions(o, now, 'merchant')}
                     骑手: ${o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '待分配'}<br>
                     备注: ${orderUI.note(o.metadata)}<br>
                     下单: ${ts.toLocaleString('zh-CN')}

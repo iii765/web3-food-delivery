@@ -349,6 +349,7 @@
           const connected = await orderUI.connect(window.ORDER_ABI);
           currentAccount = connected.account;
           contract = connected.contract;
+          orderUI.bindActions(contract, refreshAll);
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
@@ -368,7 +369,7 @@
         return STATUS_NAMES[s] || 'Unknown';
       }
 
-      function renderSingleOrder(order) {
+      function renderSingleOrder(order, now) {
         const status = Number(order.status);
         const sName = getStatusName(status);
         const isCustomer = currentAccount && order.customer.toLowerCase() === currentAccount;
@@ -422,7 +423,7 @@
         if (status === 3 && isCustomer) {
           actionsHtml += `<button class="btn btn-sm btn-success" onclick="window.confirmReceiptAction('${order.id}')">确认收货</button>`;
         }
-        actionsHtml += '</div>';
+        actionsHtml += '</div>' + orderUI.actions(order, now, 'customer');
 
         // Split display if completed
         let splitHtml = '';
@@ -459,7 +460,7 @@
         detailLoading = true;
         currentDisplayOrderId = orderId;
         try {
-          const order = await contract.getOrder(orderId);
+          const [order, now] = await Promise.all([contract.getOrder(orderId), orderUI.chainTime(contract)]);
           if (request !== detailRequest) return;
           if (!order || order.customer.toLowerCase() !== currentAccount) {
             currentOrderCard.classList.add('hidden');
@@ -467,7 +468,7 @@
             return;
           }
           currentOrderCard.classList.remove('hidden');
-          currentOrderInfo.innerHTML = renderSingleOrder(order);
+          currentOrderInfo.innerHTML = renderSingleOrder(order, now);
         } catch (e) {
           if (request !== detailRequest) return;
           currentOrderCard.classList.add('hidden');
