@@ -7,21 +7,25 @@
 - 用户：创建订单、待接单时取消订单、确认收货、查看订单历史
 - 商家：接单、查看进行中与历史订单
 - 骑手：抢单、确认送达、查看配送历史
-- 管理员：查看订单、链上事件和协议费用；处理争议
+- 管理员：通过只读看板查看订单、链上事件和协议费用。发起争议和管理员裁决目前仅有合约接口
 - 自动分账：用户确认收货后自动执行
 
 ## 分账规则
 
-| 场景 | 商家 | 骑手 | 协议 |
-| --- | ---: | ---: | ---: |
-| 骑手配送 | 85% | 12% | 3% |
-| 商家自配送 | 97% | 0% | 3% |
+| 骑手配送的费用项 | 收款人 | 协议费 |
+| --- | --- | --- |
+| 餐费 | 商家 90% | 餐费的 10% |
+| 配送费 | 骑手 90% | 配送费的 10% |
+
+商家和骑手各自的金额向下取整到 wei，余款计入协议费。合约没有商家自配送流程。尚无骑手时若管理员裁决强制结算，顾客收回全部配送费，只有餐费参与分账。
+
+订单备注会公开上链，请使用虚构数据，不要填写电话、地址等个人信息。
 
 ## 技术栈
 
 - Solidity `0.8.24` + Hardhat
 - ethers.js v6 + MetaMask
-- 原生 HTML/CSS/JavaScript 三角色前端
+- 原生 HTML/CSS/JavaScript 三个业务端和一个只读管理端
 - 本地链：Hardhat Local（Chain ID `31337`）
 - 可选测试网：Monad Testnet（Chain ID `10143`）
 
@@ -32,13 +36,14 @@ contracts/OrderContract.sol  # 核心订单与托管分账合约
 test/OrderContract.js        # 合约测试
 scripts/deploy-order.js      # 部署并同步本地前端合约地址
 scripts/demo-order.js        # 自动完成一笔订单的演示脚本
-scripts/serve-frontend.js    # 本地前端 HTTP 服务
+scripts/serve-frontend.js    # 提供网页、编译后的合约 ABI 和本地 ethers 库
 frontend/
   ├── index.html             # 导航页
   ├── customer.html          # 用户端
   ├── merchant.html          # 商家端
   ├── rider.html             # 骑手端
   ├── admin.html             # 管理端
+  ├── order-ui.js           # 网络、钱包连接与合约兼容检查
   └── config.js              # 共享网络和合约地址配置
 TEST_GUIDE.md                # 完整本地联调说明
 ```
@@ -46,9 +51,12 @@ TEST_GUIDE.md                # 完整本地联调说明
 ## 快速开始（本地联调）
 
 ```bash
-npm install
+node --version        # 使用 Node 22
+npm ci
 npm test
 ```
+
+T0 基线为 23 项通过。本地运行不需要 .env。请用项目自带的 HTTP 服务，四端通过它读取 Hardhat 编译出的合约接口（ABI）和锁定版本的 ethers，无需前端构建或 CDN。
 
 随后打开 **3 个终端**：
 
@@ -62,6 +70,8 @@ npm run deploy:local
 # 终端 C：启动前端 HTTP 服务，测试期间不要关闭
 npm run serve
 ```
+
+部署后可在终端 B 运行 `npm run demo`。它复用本地地址，每次创建新订单并检查商家、骑手和协议的实际增量。
 
 浏览器访问：<http://127.0.0.1:8081/>
 
@@ -79,13 +89,15 @@ MetaMask 添加 Hardhat Local：
 
 ## 角色测试顺序
 
-1. 用户端：连接 Account #0，创建订单。
+要查看实时事件，先打开管理端，再按下列顺序操作。
+
+1. 用户端：连接 Account #0，以 Account #1 为商家创建订单。
 2. 商家端：切换至 Account #1，接单。
 3. 骑手端：切换至 Account #2，抢单并确认送达。
 4. 用户端：切回 Account #0，确认收货，触发自动分账。
 5. 管理端：核对订单、事件与协议费用。
 
-每个角色页面需主动点击“连接钱包”；同一浏览器源已授权后 MetaMask 可能不会再次显示授权弹窗，这是正常行为。
+顾客、商家和骑手页面需主动点击“连接钱包”，管理端通过 RPC 只读查询。切换网络会重新加载页面，请重新连接钱包。同一浏览器源已授权后 MetaMask 可能不会再次显示授权弹窗，这是正常行为。
 
 ## 常用命令
 
@@ -100,6 +112,8 @@ npm run demo          # 自动演示完整订单流程
 按 `Ctrl+C` 可停止 `npm run node` 或 `npm run serve`。重启本地链会清空合约和订单数据，因此必须再次运行 `npm run deploy:local`。
 
 ## Monad Testnet（可选）
+
+仓库中的 Monad 地址为旧合约，页面会拒绝不兼容的分账接口。T0 没有部署新版。后续按 [部署清单](DEPLOY-MONAD.md) 验证新版后才能使用测试网。
 
 在 `.env` 配置 `MONAD_RPC_URL` 和 `PRIVATE_KEY` 后：
 

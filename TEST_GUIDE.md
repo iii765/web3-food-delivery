@@ -12,10 +12,11 @@
 
 ---
 
+首次运行请在项目根目录使用 Node 22 执行 `npm ci` 和 `npm test`，T0 基线为 23 项通过。以下命令均在仓库根目录执行。
+
 ## 第一步：启动本地区块链（终端 A）
 
 ```bash
-cd ~/.openclaw/workspace/web3-dev
 npm run node
 ```
 
@@ -38,7 +39,6 @@ Started HTTP and WebSocket JSON-RPC server at http://127.0.0.1:8545/
 新开一个终端：
 
 ```bash
-cd ~/.openclaw/workspace/web3-dev
 npm run deploy:local
 ```
 
@@ -48,17 +48,10 @@ npm run deploy:local
 
 ```
 ✅ OrderContract deployed to: 0x...
-📝 已同步前端本地合约地址: 0x...
-
-🌐 前端页面（先另开终端运行 npm run serve）:
-   导航页: http://127.0.0.1:8081/
-   顾客端: http://127.0.0.1:8081/customer.html
-   ...
-
-📋 分账比例:
-   商家: 85%
-   骑手: 12%
-   协议: 3%
+📝 前端本地合约地址已是最新（或已同步）
+运行 npm run serve 后访问 http://127.0.0.1:8081/
+商家：餐费 90%，协议 10%
+骑手：配送费 90%，协议 10%
 ```
 
 部署完成后这个终端可以关掉。
@@ -70,16 +63,15 @@ npm run deploy:local
 新开一个终端：
 
 ```bash
-cd ~/.openclaw/workspace/web3-dev
 npm run serve
 ```
 
-**作用：** 启动本地 HTTP 服务，让浏览器能通过 `http://` 访问前端页面。MetaMask 不支持 `file://` 协议，必须用 HTTP。
+**作用：** 从 Hardhat 产物读取 ABI，并提供项目已安装的 ethers 库。不要只打开 HTML 文件或单独托管 frontend 目录。
 
 **成功标志：**
 
 ```
-🌐 前端服务已启动: http://127.0.0.1:8081/
+🌐 前端服务已启动 http://127.0.0.1:8081/
 ```
 
 ⚠️ **重要：** 这个终端也必须全程保持运行。
@@ -120,7 +112,7 @@ MetaMask → 设置 → 网络 → 添加网络 → 手动添加：
 
 ### 1. 顾客下单（切换到 Account #0）
 
-打开 `http://127.0.0.1:8081/customer.html`，连接钱包，填写金额并下单。MetaMask 弹出确认 → 点击确认。
+打开 `http://127.0.0.1:8081/customer.html`，连接钱包，填写 Account #1 的商家地址、餐费 0.09、配送费 0.01 和虚构菜品备注并下单。MetaMask 弹出确认 → 点击确认。
 
 预期：合约锁住资金，订单状态变为 `Pending`（待接单）。
 
@@ -140,11 +132,11 @@ MetaMask 切换到 Account #2，打开 `http://127.0.0.1:8081/rider.html`，连�
 
 MetaMask 切回 Account #0，回到 `http://127.0.0.1:8081/customer.html`，确认收货。
 
-预期：合约自动将资金按比例打款 — 商家 85%、骑手 12%、协议 3%。
+预期：商家获得餐费 90%（0.081 ETH），骑手获得配送费 90%（0.009 ETH），协议费增加 0.01 ETH。商家、骑手各自向下取整到 wei，余款计入协议费。合约没有商家自配送流程，无骑手的强制裁决结算会退回配送费。
 
 ### 5. 管理端核查
 
-打开 `http://127.0.0.1:8081/admin.html`，查看订单历史、链上事件、协议累计费用。
+打开 `http://127.0.0.1:8081/admin.html`，查看订单历史和协议累计费用。看板从打开页面开始监听新事件，要观察整笔订单的实时事件，请在下单前打开管理页。
 
 ---
 
@@ -156,7 +148,15 @@ MetaMask 切回 Account #0，回到 `http://127.0.0.1:8081/customer.html`，确�
 npm run demo
 ```
 
-脚本会自动完成一笔完整订单的全流程，终端输出每一步执行结果。
+脚本复用已部署的本地合约，每次创建新订单并检查结算前后余额与协议费差额。重复运行两次，订单编号应递增，管理页应能看到两笔订单。脚本失败时退出码非零。
+
+### 顾客历史回归
+
+使用测试账户创建超过 10 笔订单，再由其他账户创建至少 21 笔。重新连接原顾客后，确认每页最多 10 笔，翻到末页可打开第一笔订单，且列表无其他账户订单。切换网络后需重新连接钱包。
+
+在本地模拟一次超过 5 秒的订单查询，确认自动刷新不会中断查询。模拟协议费查询失败，管理端应显示“读取失败”。
+
+T0 在无头 Chrome 内使用模拟钱包接口连接本地 Hardhat 账户，已验证第 3 单的完整四端流程、其他账户新增 21 单后的翻页、5.8 秒查询和协议费读取失败。真实 MetaMask 授权和测试网交易仍需单独验收。
 
 ---
 
@@ -194,6 +194,8 @@ MetaMask 设置 → 高级 → 清除活动记录（Clear activity tab data）�
 
 ## Monad Testnet 联调流程
 
+> 当前配置指向旧合约。以下步骤供后续 T6 部署新版后使用，`npm run demo` 仅支持本地。
+>
 > Monad 是公开测试网：交易会真实广播到测试网，但只消耗测试 MON，不要使用主网资产或含真实资金的钱包。
 >
 > **和本地链最大的区别：** 不需要 `npm run node`；每个角色必须使用一个独立、已领水的测试钱包；部署后必须将测试网合约地址同步进前端配置。
@@ -225,18 +227,15 @@ MetaMask → 设置 → 网络 → 添加网络 → 手动添加：
 | 货币符号 | `MON` |
 | 区块浏览器 | `https://testnet.monadexplorer.com` |
 
-前端右上角选择 **Monad Testnet** 后，页面会请求切换到这个网络。确认 MetaMask 顶部也显示的是 Monad Testnet，不能停留在 Hardhat Local（31337）。
+前端选择 **Monad Testnet** 后点击连接钱包，若当前钱包网络不同，页面会请求切换到这个网络。确认 MetaMask 顶部也显示的是 Monad Testnet，不能停留在 Hardhat Local（31337）。
 
 ### 2. 配置部署钱包（只在本机 `.env`）
 
 在项目根目录创建或编辑 `.env`。`PRIVATE_KEY` 必须是**部署钱包的测试私钥**，以 `0x` 开头；不要把此文件提交到 Git。
 
 ```bash
-cd ~/.openclaw/workspace/web3-dev
-cat > .env <<'EOF'
 MONAD_RPC_URL=https://testnet-rpc.monad.xyz
 PRIVATE_KEY=0x替换成部署钱包的测试私钥
-EOF
 ```
 
 先确认部署地址有测试 MON；如果余额为 0，先到 faucet 领取，再继续。
@@ -244,7 +243,6 @@ EOF
 ### 3. 编译、测试并部署至 Monad
 
 ```bash
-cd ~/.openclaw/workspace/web3-dev
 npm test
 npx hardhat run scripts/deploy-order.js --network monadTestnet
 ```
@@ -284,8 +282,8 @@ npm run serve
 1. **顾客**：打开 `customer.html`，填写**商家测试地址**、小额测试金额（建议 `0.001 MON`）和备注，创建订单。预期状态：`Pending`。
 2. **商家**：切到商家钱包，打开 `merchant.html`，接单。预期状态：`Accepted`。
 3. **骑手**：切到骑手钱包，打开 `rider.html`，抢单，再确认送达。预期状态：`Delivered`。
-4. **顾客**：切回顾客钱包，打开 `customer.html`，确认收货。预期状态：`Completed`；合约按 85% / 12% / 3% 分账。
-5. **管理员核对**：使用部署钱包打开 `admin.html`，核对订单记录、事件和协议费用。
+4. **顾客**：切回顾客钱包，打开 `customer.html`，确认收货。预期状态：`Completed`；商家获得餐费的 90%，骑手获得配送费的 90%，余款计入协议费。
+5. **管理员核对**：打开只读看板 `admin.html` 并选择 Monad，核对订单记录、事件和协议费用。
 
 每一笔业务交易都应在 MetaMask 确认后等待上链。浏览器显示成功前，页面会等待 `tx.wait()`，即已取得成功回执；仍建议复制交易哈希，在 Monad 区块浏览器确认 `Success`、调用方法和事件。
 
