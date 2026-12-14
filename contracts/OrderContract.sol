@@ -73,6 +73,28 @@ contract OrderContract {
     mapping(uint256 => Order) public orders;
     mapping(address => uint256[]) public customerOrders;  // 用户订单列表
 
+    mapping(address => uint256[]) public merchantOrders;
+    mapping(address => uint256[]) public riderOrders;
+    mapping(address => mapping(uint256 => uint256)) private riderPosition;
+    mapping(address => uint256[]) private pendingOrders;
+    uint256[] private availableOrders;
+    // 一单最多在一个待处理队列中。移除时以末项补位，避免扫描整个平台。
+    mapping(uint256 => uint256) private queueIndex;
+
+    function _enqueue(uint256[] storage queue, uint256 id) internal {
+        queueIndex[id] = queue.length;
+        queue.push(id);
+    }
+
+    function _remove(uint256[] storage queue, uint256 id) internal {
+        uint256 index = queueIndex[id];
+        uint256 last = queue[queue.length - 1];
+        queue[index] = last;
+        queueIndex[last] = index;
+        queue.pop();
+        delete queueIndex[id];
+    }
+
     // ============ 事件 ============
 
     event OrderCreated(uint256 indexed orderId, address indexed customer, uint256 foodAmount, uint256 deliveryFee);
@@ -181,6 +203,7 @@ contract OrderContract {
         });
 
         customerOrders[msg.sender].push(orderId);
+        _enqueue(pendingOrders[_merchant], orderId);
 
         emit OrderCreated(orderId, msg.sender, _foodAmount, _deliveryFee);
         return orderId;
@@ -196,6 +219,9 @@ contract OrderContract {
         withinDelivery(_orderId)
     {
         orders[_orderId].status = OrderStatus.Accepted;
+        _remove(pendingOrders[msg.sender], _orderId);
+        merchantOrders[msg.sender].push(_orderId);
+        _enqueue(availableOrders, _orderId);
         emit OrderAccepted(_orderId, msg.sender);
     }
 
@@ -213,6 +239,18 @@ contract OrderContract {
         require(msg.sender != order.merchant, "Merchant cannot be rider");
 
         require(msg.value == riderStake, "Incorrect stake");
+        _remove(availableOrders, _orderId);
+        // 重抢时把旧记录移到第一页，不追加重复订单。位置从 1 开始，0 表示首次抢单。
+        uint256[] storage history = riderOrders[msg.sender];
+        uint256 position = riderPosition[msg.sender][_orderId];
+        if (position != 0) {
+            uint256 tail = history[history.length - 1];
+            history[position - 1] = tail;
+            riderPosition[msg.sender][tail] = position;
+            history.pop();
+        }
+        history.push(_orderId);
+        riderPosition[msg.sender][_orderId] = history.length;
         order.lockedStake = msg.value;
         order.rider = payable(msg.sender);
         emit RiderStaked(_orderId, msg.sender, msg.value);
@@ -231,6 +269,7 @@ contract OrderContract {
         order.compensation += penalty;
         order.rider = payable(address(0));
         order.status = OrderStatus.Accepted;
+        _enqueue(availableOrders, orderId);
         emit RiderSlashed(orderId, msg.sender, penalty);
         emit RiderAbandoned(orderId, msg.sender, stake - penalty);
         _pay(order.customer, penalty);
@@ -281,6 +320,9 @@ contract OrderContract {
         onlyCustomer(_orderId)
         inStatus(_orderId, OrderStatus.Pending)
     {
+        address merchant = orders[_orderId].merchant;
+        _remove(pendingOrders[merchant], _orderId);
+        merchantOrders[merchant].push(_orderId); // 保留接单前取消的商家历史
         _cancelAndRefund(orders[_orderId]);
     }
 
@@ -289,6 +331,7 @@ contract OrderContract {
         require(order.status == OrderStatus.Accepted || order.status == OrderStatus.Delivering,
             "Invalid order status");
         require(block.timestamp > order.deliveryDeadline, "Not timed out");
+        if (order.status == OrderStatus.Accepted) _remove(availableOrders, orderId);
         emit OrderTimedOut(orderId, msg.sender);
         _cancelAndRefund(order);
     }
@@ -336,6 +379,7 @@ contract OrderContract {
             require(block.timestamp <= order.deliveryDeadline, "Delivery expired");
         }
         require(bytes(_reason).length != 0, "Missing reason");
+        if (order.status == OrderStatus.Accepted) _remove(availableOrders, _orderId);
         order.disputedAt = block.timestamp;
         order.disputeReason = _reason;
         order.status = OrderStatus.Disputed;
@@ -433,6 +477,39 @@ contract OrderContract {
 
     function getCustomerOrders(address _customer) external view returns (uint256[] memory) {
         return customerOrders[_customer];
+    }
+
+    // 从数组末端开始。先减 offset，再裁剪 limit，防止 offset + limit 溢出。
+    function _page(uint256[] storage ids, uint256 offset, uint256 limit)
+        internal view returns (uint256[] memory result)
+    {
+        if (offset >= ids.length || limit == 0) return new uint256[](0);
+        uint256 end = ids.length - offset;
+        uint256 size = limit < end ? limit : end;
+        result = new uint256[](size);
+        for (uint256 i; i < size; ++i) result[i] = ids[end - 1 - i];
+    }
+
+    function getMerchantOrders(address merchant, uint256 offset, uint256 limit)
+        external view returns (uint256[] memory)
+    {
+        return _page(merchantOrders[merchant], offset, limit);
+    }
+
+    function getPendingOrders(address merchant, uint256 offset, uint256 limit)
+        external view returns (uint256[] memory)
+    {
+        return _page(pendingOrders[merchant], offset, limit);
+    }
+
+    function getRiderOrders(address rider, uint256 offset, uint256 limit)
+        external view returns (uint256[] memory)
+    {
+        return _page(riderOrders[rider], offset, limit);
+    }
+
+    function getAvailableOrders(uint256 offset, uint256 limit) external view returns (uint256[] memory) {
+        return _page(availableOrders, offset, limit);
     }
 
     function getFoodProtocolFee() external pure returns (uint256) {

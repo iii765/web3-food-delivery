@@ -409,6 +409,80 @@ describe("OrderContract - Web3外卖平台", function () {
     });
   });
 
+  describe("T4 角色索引", () => {
+    beforeEach(async () => {
+      await createOrder();
+      await createOrder();
+      await contract.connect(customer).createOrder(stranger.address, 1, 0, "other", { value: 1 });
+    });
+
+    it("待接队列和已处理历史分开，接单及取消后只出现在对应商家列表", async () => {
+      expect(await contract.getPendingOrders(merchant.address, 0, 10)).to.deep.equal([2n, 1n]);
+      expect(await contract.getMerchantOrders(merchant.address, 0, 10)).to.deep.equal([]);
+      await contract.connect(merchant).acceptOrder(1);
+      expect(await contract.getPendingOrders(merchant.address, 0, 10)).to.deep.equal([2n]);
+      await contract.connect(customer).cancelOrder(2);
+      expect(await contract.getMerchantOrders(merchant.address, 0, 10)).to.deep.equal([2n, 1n]);
+      expect(await contract.getPendingOrders(stranger.address, 0, 10)).to.deep.equal([3n]);
+      expect(await contract.getMerchantOrders(stranger.address, 0, 10)).to.deep.equal([]);
+    });
+
+    it("末页、越界、零和极大分页参数不溢出", async () => {
+      for (const id of [1, 2]) {
+        await contract.connect(merchant).acceptOrder(id);
+        await contract.connect(rider).claimOrder(id, { value: STAKE });
+      }
+      for (const [getPage, signer] of [[contract.getMerchantOrders, merchant], [contract.getRiderOrders, rider]]) {
+        expect(await getPage(signer.address, 0, 1)).to.deep.equal([2n]);
+        expect(await getPage(signer.address, 1, ethers.MaxUint256)).to.deep.equal([1n]);
+        expect(await getPage(signer.address, 2, 10)).to.deep.equal([]);
+        expect(await getPage(signer.address, 0, 0)).to.deep.equal([]);
+        expect(await getPage(signer.address, ethers.MaxUint256, 1)).to.deep.equal([]);
+        expect(await getPage(customer.address, 0, 5)).to.deep.equal([]);
+      }
+    });
+
+    it("抢单移出列表，放弃后重新开放，原骑手重抢不重复记录，换人保留双方历史", async () => {
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(merchant).acceptOrder(2);
+      for (let i = 0; i < 2; i++) {
+        await contract.connect(rider).claimOrder(1, { value: STAKE });
+        expect(await contract.getAvailableOrders(0, 10)).to.deep.equal([2n]);
+        await contract.connect(rider).abandonOrder(1);
+        expect(await contract.getAvailableOrders(0, 10)).to.deep.equal([1n, 2n]);
+      }
+      await contract.connect(stranger).claimOrder(1, { value: STAKE });
+      expect(await contract.getRiderOrders(rider.address, 0, 5)).to.deep.equal([1n]);
+      expect(await contract.getRiderOrders(stranger.address, 0, 5)).to.deep.equal([1n]);
+      expect((await contract.getOrder(1)).rider).to.equal(stranger.address);
+    });
+
+    it("超过一页后重新抢旧单，首页显示重抢订单且原位置没有重复", async () => {
+      for (let i = 0; i < 10; ++i) await createOrder();
+      for (const id of [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+        await contract.connect(merchant).acceptOrder(id);
+        await contract.connect(rider).claimOrder(id, { value: STAKE });
+      }
+      await contract.connect(rider).abandonOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      const first = await contract.getRiderOrders(rider.address, 0, 10);
+      const second = await contract.getRiderOrders(rider.address, 10, 10);
+      expect(first[0]).to.equal(1n);
+      expect(second).to.have.length(2);
+      expect(new Set([...first, ...second]).size).to.equal(12);
+    });
+
+    it("进入争议和超时退款都清理可抢列表", async () => {
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(merchant).acceptOrder(2);
+      await contract.connect(customer).disputeOrder(1, "cancel");
+      expect(await contract.getAvailableOrders(0, 5)).to.deep.equal([2n]);
+      await ethers.provider.send("evm_increaseTime", [7201]);
+      await contract.claimTimeoutRefund(2);
+      expect(await contract.getAvailableOrders(0, 5)).to.deep.equal([]);
+    });
+  });
+
   describe("管理功能", () => {
     it("仅owner可以提取累积协议费", async () => {
       await createOrder();

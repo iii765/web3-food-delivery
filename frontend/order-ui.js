@@ -21,7 +21,8 @@ const orderUI = (() => {
     try {
       const [merchant, rider] = await Promise.all([contract.MERCHANT_SHARE(), contract.RIDER_SHARE()]);
       if (merchant === 90n && rider === 90n && await contract.RECEIPT_WINDOW() === 86400n &&
-          await contract.disputeGracePeriod() === 259200n && await contract.riderStake() > 0n) return;
+          await contract.disputeGracePeriod() === 259200n && await contract.riderStake() > 0n &&
+          (await contract.getAvailableOrders(0, 0)).length === 0) return;
     } catch (error) {
       if (!["BAD_DATA", "CALL_EXCEPTION"].includes(error.code)) throw error;
     }
@@ -45,7 +46,8 @@ const orderUI = (() => {
         }] });
       }
     }
-    const provider = new ethers.BrowserProvider(wallet);
+    // 本地链即时出块。成交后要以新块查询队列，不能复用上次轮询的区块。
+    const provider = new ethers.BrowserProvider(wallet, undefined, { cacheTimeout: -1 });
     if ((await provider.getNetwork()).chainId !== BigInt(network.chainId)) {
       throw new Error("钱包网络与所选网络不一致，请切换网络后重试。");
     }
@@ -128,5 +130,32 @@ const orderUI = (() => {
     });
   }
 
-  return { chainTime, actions, bindActions, network, bindNetworks, checkContract, connect, note, customerPage };
+  // 一页多取一个 ID 判定是否有下一页，详情仍只加载 10 笔。
+  function pager(containerId, caption, refresh) {
+    const container = document.getElementById(containerId);
+    container.innerHTML = `<button class="btn btn-sm">上一页</button>
+      <span></span> <button class="btn btn-sm">下一页</button>`;
+    const [prev, next] = container.querySelectorAll('button');
+    let page = 0;
+    const size = 10;
+    prev.onclick = () => { if (page) { page--; refresh(); } };
+    next.onclick = () => { page++; refresh(); };
+    const read = async (contract, query, blockTag) => {
+      let current = page;
+      let ids = await query(current * size, size + 1, { blockTag });
+      if (ids.length === 0 && current > 0 && current === page) {
+        current = page = 0;
+        ids = await query(0, size + 1, { blockTag });
+      }
+      prev.disabled = !current;
+      next.disabled = ids.length <= size;
+      container.querySelector('span').textContent = caption + ' · 第 ' + (current + 1) + ' 页';
+      container.hidden = !current && next.disabled;
+      return Promise.all(ids.slice(0, size).map(id => contract.getOrder(id, { blockTag })));
+    };
+    read.reset = () => { page = 0; };
+    return read;
+  }
+
+  return { pager, chainTime, actions, bindActions, network, bindNetworks, checkContract, connect, note, customerPage };
 })();

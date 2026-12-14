@@ -34,6 +34,16 @@ describe("T0 前端", function () {
     })).to.be.rejectedWith("没有兼容的分账合约");
   });
 
+  it("阻止旧质押合约被误认为有分页接口的新版", async () => {
+    const legacy = {
+      MERCHANT_SHARE: async () => 90n, RIDER_SHARE: async () => 90n,
+      RECEIPT_WINDOW: async () => 86400n, disputeGracePeriod: async () => 259200n,
+      riderStake: async () => 1n,
+      getAvailableOrders: async () => { throw Object.assign(new Error(), { code: "CALL_EXCEPTION" }); },
+    };
+    await expect(loadUI(31337).checkContract(legacy)).to.be.rejectedWith("没有兼容的分账合约");
+  });
+
   it("四端共用编译 ABI，能够解析真实下单回执和订单详情", async () => {
     const { createServer } = require("../scripts/serve-frontend");
     const server = createServer();

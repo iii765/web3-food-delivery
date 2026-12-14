@@ -151,6 +151,7 @@
       <div class="card-title" style="background-image:linear-gradient(90deg,#2196F3,#2196F3);">
         可抢订单 <span class="section-count" id="availableCount"></span>
       </div>
+      <div id="queuePager" hidden></div>
       <div id="availableOrders"><div class="empty-state">加载中...</div></div>
     </div>
 
@@ -158,14 +159,15 @@
       <div class="card-title" style="background-image:linear-gradient(90deg,#2196F3,#2196F3);">
         我的配送 <span class="section-count" id="deliveringCount"></span>
       </div>
-      <div id="deliveringOrders"><div class="empty-state">暂无配送订单</div></div>
+      <div id="personalPager" hidden></div>
+      <div id="deliveringOrders"><div class="empty-state">本页暂无配送订单</div></div>
     </div>
 
     <div class="card">
       <div class="card-title" style="background-image:linear-gradient(90deg,#2196F3,#2196F3);">
         配送历史 <span class="section-count" id="historyCount"></span>
       </div>
-      <div id="historyOrders"><div class="empty-state">暂无配送历史</div></div>
+      <div id="historyOrders"><div class="empty-state">本页暂无配送历史</div></div>
     </div>
   </div>
 
@@ -239,39 +241,40 @@
         }
       }
 
+      const queuePage = orderUI.pager('queuePager', '可抢单', loadAllOrders);
+      const personalPage = orderUI.pager('personalPager', '配送和历史', loadAllOrders);
+      let fetching = false;
+      let reloadRequested = false;
+
       async function loadAllOrders() {
+        if (fetching) {
+          reloadRequested = true;
+          return;
+        }
         if (!currentAccount || !contract) {
           availableContainer.innerHTML = '<div class="empty-state">请先连接钱包</div>';
           deliveringContainer.innerHTML = '<div class="empty-state">请先连接钱包</div>';
           return;
         }
         try {
-          const [now, stake] = await Promise.all([orderUI.chainTime(contract), contract.riderStake()]);
-          const cnt = await contract.orderCount();
-          const available = [];
-          const delivering = [];
-          const history = [];
-
-          for (let i = 1; i <= Number(cnt); i++) {
-            try {
-              const order = await contract.getOrder(i);
-              const status = Number(order.status);
-              if (status === 1 && now <= order.deliveryDeadline && order.customer.toLowerCase() !== currentAccount &&
-                  order.merchant.toLowerCase() !== currentAccount && order.rider.toLowerCase() === ZERO_ADDR) {
-                available.push(order);
-              }
-              if (status === 2 && order.rider.toLowerCase() === currentAccount) {
-                delivering.push(order);
-              }
-              if ((status >= 3 && status <= 6) && order.rider.toLowerCase() === currentAccount) {
-                history.push(order);
-              }
-            } catch(_) {}
-          }
+          fetching = true;
+          const block = await contract.runner.provider.getBlock('latest');
+          const now = BigInt(block.timestamp);
+          const [candidates, mine, stake] = await Promise.all([
+            queuePage(contract, contract.getAvailableOrders, block.number),
+            personalPage(contract, (offset, limit, opts) =>
+              contract.getRiderOrders(currentAccount, offset, limit, opts), block.number),
+            contract.riderStake({ blockTag: block.number }),
+          ]);
+          const available = candidates.filter(o => now <= o.deliveryDeadline &&
+            o.customer.toLowerCase() !== currentAccount && o.merchant.toLowerCase() !== currentAccount);
+          const delivering = mine.filter(o => o.status === 2n && o.rider.toLowerCase() === currentAccount);
+          const history = mine.filter(o => o.status !== 2n || o.rider.toLowerCase() !== currentAccount);
+          const assigned = o => o.rider.toLowerCase() === currentAccount;
 
           availableCount.textContent = `(${available.length})`;
           if (available.length === 0) {
-            availableContainer.innerHTML = '<div class="empty-state">暂无可用订单</div>';
+            availableContainer.innerHTML = '<div class="empty-state">本页暂无可抢订单</div>';
           } else {
             let html = '';
             available.forEach(o => {
@@ -301,7 +304,7 @@
 
           deliveringCount.textContent = `(${delivering.length})`;
           if (delivering.length === 0) {
-            deliveringContainer.innerHTML = '<div class="empty-state">暂无配送订单</div>';
+            deliveringContainer.innerHTML = '<div class="empty-state">本页暂无配送订单</div>';
           } else {
             let html = '';
             delivering.forEach(o => {
@@ -327,16 +330,16 @@
             deliveringContainer.innerHTML = html;
           }
 
-          const paid = new Map(await Promise.all(history.filter(o => o.status === 4n)
+          const paid = new Map(await Promise.all(history.filter(o => o.status === 4n && assigned(o))
             .map(async o => [o.id, (await contract.settlements(o.id)).riderAmount])));
           history.sort((a, b) => Number(b.id) - Number(a.id));
           historyCount.textContent = `(${history.length})`;
           if (history.length === 0) {
-            historyContainer.innerHTML = '<div class="empty-state">暂无配送历史</div>';
+            historyContainer.innerHTML = '<div class="empty-state">本页暂无配送历史</div>';
           } else {
             historyContainer.innerHTML = history.map(o => {
               const status = Number(o.status);
-              const statusText = {3: '待确认', 4: '已完成', 5: '已取消', 6: '争议中'}[status];
+              const statusText = !assigned(o) ? '已放弃' : {3: '待确认', 4: '已完成', 5: '已取消', 6: '争议中'}[status];
               const ts = new Date(Number(o.timestamp) * 1000);
               const valueEth = ethers.formatEther(o.amount);
               const rewardWei = paid.get(o.id) ?? 0n;
@@ -346,7 +349,7 @@
                   <span class="status-badge status-${STATUS_NAMES[status]}">${statusText}</span>
                 </div>
                 <div class="order-meta">商家: ${shortAddr(o.merchant)}<br>用户: ${shortAddr(o.customer)}<br>总额: ${valueEth} ${currency} · 备注: ${orderUI.note(o.metadata)}<br>下单: ${ts.toLocaleString('zh-CN')}</div>
-                ${orderUI.actions(o, now, 'rider')}
+                ${assigned(o) ? orderUI.actions(o, now, 'rider') : ''}
                 <div class="order-reward">已结配送收入: ${ethers.formatEther(rewardWei)} ${currency}</div>
               </div>`;
             }).join('');
@@ -355,6 +358,12 @@
           availableContainer.innerHTML = '<div class="empty-state">加载失败，请重试</div>';
           deliveringContainer.innerHTML = '<div class="empty-state">加载失败，请重试</div>';
           historyContainer.innerHTML = '<div class="empty-state">加载失败，请重试</div>';
+        } finally {
+          fetching = false;
+          if (reloadRequested) {
+            reloadRequested = false;
+            loadAllOrders();
+          }
         }
       }
 
@@ -369,6 +378,7 @@
           const tx = await contract.claimOrder(orderId, { value });
           const receipt = await tx.wait();
           if (receipt.status !== 1) throw new Error('交易已上链但执行失败');
+          personalPage.reset();
           await loadAllOrders();
           alert(`抢单成功，链上交易：${tx.hash.slice(0, 10)}...`);
         } catch (e) { alert(friendlyError(e)); }
@@ -388,7 +398,7 @@
       function startPolling() {
         if (pollTimer) clearInterval(pollTimer);
         pollTimer = setInterval(() => {
-          if (currentAccount && contract) loadAllOrders();
+          if (currentAccount && contract && !fetching) loadAllOrders();
         }, 5000);
       }
 
