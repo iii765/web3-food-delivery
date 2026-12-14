@@ -1,5 +1,5 @@
 // 共享前端配置：本地部署脚本会自动更新 local.contractAddress。
-window.WEB3_FOOD_CONFIG = {
+const foodConfig = {
   networks: {
     "31337": {
       chainId: 31337,
@@ -21,3 +21,6 @@ window.WEB3_FOOD_CONFIG = {
     }
   }
 };
+
+if (typeof module !== "undefined") module.exports = foodConfig;
+else window.WEB3_FOOD_CONFIG = foodConfig;

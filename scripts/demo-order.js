@@ -1,71 +1,62 @@
-// 本地链完整演示：自动部署 → 下单 → 接单 → 骑手抢单 → 配送 → 分账
-const hre = require("hardhat");
+const assert = require("node:assert/strict");
+const { ethers, network, artifacts } = require("hardhat");
+const { networks } = require("../frontend/config");
 
 async function main() {
-  // 自动部署，不依赖硬编码地址
-  const OrderContract = await hre.ethers.getContractFactory("OrderContract");
-  const contract = await OrderContract.deploy();
-  await contract.waitForDeployment();
-  console.log(`🚀 合约部署到: ${await contract.getAddress()}\n`);
+  if (!["hardhat", "localhost"].includes(network.name) ||
+      (await ethers.provider.getNetwork()).chainId !== 31337n) {
+    throw new Error("演示只支持本地 Hardhat 链。");
+  }
+  const [customer, merchant, rider] = await ethers.getSigners();
+  if (!rider) throw new Error("本地演示需要三个测试账户。");
 
-  // 本地链账户：0=customer, 1=merchant, 2=rider
-  const [customer, merchant, rider] = await hre.ethers.getSigners();
+  let contract;
+  if (network.name === "hardhat") {
+    contract = await ethers.deployContract("OrderContract");
+    await contract.waitForDeployment();
+  } else {
+    const address = networks["31337"].contractAddress;
+    const { deployedBytecode } = await artifacts.readArtifact("OrderContract");
+    if (await ethers.provider.getCode(address) !== deployedBytecode) {
+      throw new Error("本地合约缺失或版本不符，请先执行 npm run deploy:local");
+    }
+    contract = await ethers.getContractAt("OrderContract", address);
+  }
+  console.log("本地合约", await contract.getAddress());
 
-  const amount = hre.ethers.parseEther("0.1");
+  const food = ethers.parseEther("0.09");
+  const delivery = ethers.parseEther("0.01");
+  const receipt = await (await contract.connect(customer).createOrder(
+    merchant.address, food, delivery, "黄焖鸡米饭 + 可乐", { value: food + delivery }
+  )).wait();
+  const created = receipt.logs.find(log => log.fragment?.name === "OrderCreated");
+  const id = created.args.orderId;
+  console.log(`[1/5] 订单 #${id} 创建成功`);
+  await (await contract.connect(merchant).acceptOrder(id)).wait();
+  console.log("[2/5] 商家接单");
+  await (await contract.connect(rider).claimOrder(id)).wait();
+  console.log("[3/5] 骑手抢单");
+  await (await contract.connect(rider).confirmDelivery(id)).wait();
+  console.log("[4/5] 确认送达");
 
-  console.log("👤 用户:", customer.address.slice(0, 10) + "...");
-  console.log("🏪 商家:", merchant.address.slice(0, 10) + "...");
-  console.log("🛵 骑手:", rider.address.slice(0, 10) + "...");
-  console.log(`💰 订单金额: ${hre.ethers.formatEther(amount)} ETH\n`);
-
-  // 1. 下单
-  console.log("📦 [1/5] 用户下单...");
-  const tx1 = await contract.connect(customer).createOrder(
-    merchant.address,
-    '{"items":"黄焖鸡米饭+可乐","price":"0.1 ETH"}',
-    { value: amount }
-  );
-  await tx1.wait();
-  const order = await contract.getOrder(1);
-  console.log(`   ✅ 订单#${order.id} 已创建 | 状态: Pending | 金额已锁定在合约\n`);
-
-  // 2. 商家接单
-  console.log("👨‍🍳 [2/5] 商家接单...");
-  const tx2 = await contract.connect(merchant).acceptOrder(1);
-  await tx2.wait();
-  console.log("   ✅ 商家已接单 | 状态: Accepted\n");
-
-  // 3. 骑手抢单（claimOrder，骑手主动接）
-  console.log("🛵 [3/5] 骑手抢单...");
-  const tx3 = await contract.connect(rider).claimOrder(1);
-  await tx3.wait();
-  console.log("   ✅ 骑手已抢单 | 状态: Delivering\n");
-
-  // 4. 骑手送达
-  console.log("📬 [4/5] 骑手送达...");
-  const tx4 = await contract.connect(rider).confirmDelivery(1);
-  await tx4.wait();
-  console.log("   ✅ 已送达 | 状态: Delivered\n");
-
-  // 5. 用户确认收货 → 分账
-  console.log("💸 [5/5] 用户确认收货 → 自动分账...");
-  const tx5 = await contract.connect(customer).confirmReceipt(1);
-  await tx5.wait();
-  console.log("   ✅ 分账完成 | 状态: Completed\n");
-
-  // 查看最终结果
-  console.log("═══════════════════════════════════");
-  console.log("📊 分账明细:");
-  console.log("═══════════════════════════════════");
-  console.log(`   🏪 商家: ${hre.ethers.formatEther(amount * 85n / 100n)} ETH (85%)`);
-  console.log(`   🛵 骑手: ${hre.ethers.formatEther(amount * 12n / 100n)} ETH (12%)`);
-  console.log(`   🔗 协议: ${hre.ethers.formatEther(amount * 3n / 100n)} ETH (3%)`);
-  console.log(`   ─────────────────────────`);
-  console.log(`   📦 总计: ${hre.ethers.formatEther(amount)} ETH`);
-
-  const fees = await contract.protocolFees();
-  console.log(`\n🏦 协议金库累积: ${hre.ethers.formatEther(fees)} ETH`);
-  console.log("\n🎉 完整订单流程跑通！");
+  // 只比较结算交易前后余额，排除骑手、商家此前支付的 gas。
+  const balances = () => Promise.all([
+    ethers.provider.getBalance(merchant.address),
+    ethers.provider.getBalance(rider.address),
+    contract.protocolFees(),
+  ]);
+  const before = await balances();
+  await (await contract.connect(customer).confirmReceipt(id)).wait();
+  const received = (await balances()).map((value, i) => value - before[i]);
+  const merchantAmount = food * await contract.MERCHANT_SHARE() / 100n;
+  const riderAmount = delivery * await contract.RIDER_SHARE() / 100n;
+  assert.equal((await contract.getOrder(id)).status, 4n);
+  assert.deepEqual(received, [merchantAmount, riderAmount, food + delivery - merchantAmount - riderAmount]);
+  console.log("[5/5] 顾客确认收货，到账核对通过");
+  received.forEach((value, i) => console.log(["商家", "骑手", "协议"][i], ethers.formatEther(value), "ETH"));
 }
 
-main().catch(console.error);
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

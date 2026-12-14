@@ -175,7 +175,7 @@ contract OrderContract {
 
     /**
      * @notice 用户确认收货 → 自动分账
-     * @dev 有骑手时：商家85% + 骑手12% + 协议3%；无骑手（自配送）时：商家97% + 协议3%
+     * @dev 商家获得餐费的 90%，骑手获得配送费的 90%，余款计入协议费。
      */
     function confirmReceipt(uint256 _orderId)
         external

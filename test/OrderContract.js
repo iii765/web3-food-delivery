@@ -165,6 +165,26 @@ describe("OrderContract - Web3外卖平台", function () {
     });
   });
 
+  it("多笔订单并存时，取消和结算分别到账，不影响其他托管资金", async () => {
+    await createOrder();
+    await createOrder();
+    await contract.connect(stranger).createOrder(merchant.address, 101, 9, "other", { value: 110 });
+    await contract.connect(merchant).acceptOrder(1);
+    await contract.connect(rider).claimOrder(1);
+    await contract.connect(rider).confirmDelivery(1);
+    await expect(contract.connect(customer).confirmReceipt(1)).to.changeEtherBalances(
+      [merchant, rider, contract], [MERCHANT_AMOUNT, RIDER_AMOUNT, PROTOCOL_AMOUNT - ORDER_AMOUNT]
+    );
+    await expect(contract.connect(customer).cancelOrder(2)).to.changeEtherBalances(
+      [customer, contract], [ORDER_AMOUNT, -ORDER_AMOUNT]
+    );
+    expect(await contract.protocolFees()).to.equal(PROTOCOL_AMOUNT);
+    expect(await ethers.provider.getBalance(await contract.getAddress())).to.equal(PROTOCOL_AMOUNT + 110n);
+    expect((await contract.getOrder(3)).status).to.equal(0);
+    expect(await contract.getCustomerOrders(customer.address)).to.deep.equal([1n, 2n]);
+    expect(await contract.getCustomerOrders(stranger.address)).to.deep.equal([3n]);
+  });
+
   describe("管理功能", () => {
     it("仅owner可以提取累积协议费", async () => {
       await createOrder();
