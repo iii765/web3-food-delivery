@@ -4,8 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>商家端 - Web3 外卖</title>
-  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.0/dist/ethers.umd.min.js"></script>
+  <script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
+  <script src="./order-abi.js"></script>
+  <script src="./order-ui.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -155,8 +157,8 @@
 
     <!-- Network Toggle -->
     <div class="network-toggle">
-      <button class="network-btn active" data-chainid="31337" data-rpc="http://127.0.0.1:8545">本地链</button>
-      <button class="network-btn" data-chainid="10143" data-rpc="https://testnet-rpc.monad.xyz/">Monad Testnet</button>
+      <button class="network-btn active" data-chainid="31337">本地链</button>
+      <button class="network-btn" data-chainid="10143">Monad Testnet</button>
     </div>
 
     <!-- Pending Orders -->
@@ -200,30 +202,13 @@
     (function() {
       'use strict';
 
-      const CONTRACTS = Object.fromEntries(
-        Object.entries(window.WEB3_FOOD_CONFIG.networks).map(([chainId, cfg]) => [
-          chainId, { address: cfg.contractAddress, rpc: cfg.rpc }
-        ])
-      );
-      const ABI = [
-        "function createOrder(address merchant, uint256 foodAmount, uint256 deliveryFee, string metadata) payable returns (uint256)",
-        "function acceptOrder(uint256 orderId)",
-        "function claimOrder(uint256 orderId)",
-        "function confirmDelivery(uint256 orderId)",
-        "function confirmReceipt(uint256 orderId)",
-        "function cancelOrder(uint256 orderId)",
-        "function getOrder(uint256 orderId) view returns (tuple(uint256 id, address customer, address merchant, address rider, uint256 foodAmount, uint256 deliveryFee, uint256 amount, uint256 timestamp, uint8 status, string metadata))",
-        "function orderCount() view returns (uint256)",
-        "event OrderCreated(uint256 indexed orderId, address indexed customer, uint256 amount)",
-        "event OrderCompleted(uint256 indexed orderId, uint256 merchantAmount, uint256 riderAmount, uint256 protocolAmount)"
-      ];
+      orderUI.bindNetworks();
+      const { currency } = orderUI.network;
       const STATUS_NAMES = ['Pending','Accepted','Delivering','Delivered','Completed','Cancelled','Disputed'];
       const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
-      let provider, signer, contract;
+      let contract;
       let currentAccount = null;
-      let selectedChainId = '31337';
-      let selectedRpc = 'http://127.0.0.1:8545';
       let pollTimer = null;
 
       const connectBtn = document.getElementById('connectBtn');
@@ -234,16 +219,10 @@
       const pendingCount = document.getElementById('pendingCount');
       const progressCount = document.getElementById('progressCount');
       const historyCount = document.getElementById('historyCount');
-      const netBtns = document.querySelectorAll('.network-btn');
 
       function shortAddr(addr) {
         if (!addr) return '';
         return addr.substring(0, 6) + '...' + addr.substring(addr.length - 4);
-      }
-
-      function getContract(networkChainId) {
-        const cfg = CONTRACTS[networkChainId || selectedChainId] || CONTRACTS['31337'];
-        return new ethers.Contract(cfg.address, ABI, signer || provider);
       }
 
       function friendlyError(err) {
@@ -255,105 +234,23 @@
         return '操作失败，请重试';
       }
 
-      async function connectWallet(requestAccess = true) {
-        if (!window.ethereum) {
-          alert('请安装 MetaMask 浏览器插件');
-          return false;
-        }
+      async function connectWallet() {
+        connectBtn.disabled = true;
         try {
-          const accounts = await window.ethereum.request({ method: requestAccess ? 'eth_requestAccounts' : 'eth_accounts' });
-          if (accounts.length === 0) return false;
-          currentAccount = accounts[0].toLowerCase();
-          walletAddr.textContent = shortAddr(accounts[0]);
+          const connected = await orderUI.connect(window.ORDER_ABI);
+          currentAccount = connected.account;
+          contract = connected.contract;
+          walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
-          connectBtn.style.borderColor = '#FF9800';
-          connectBtn.style.color = '#FF9800';
-          provider = new ethers.BrowserProvider(window.ethereum);
-          signer = await provider.getSigner();
-          contract = getContract();
-          const network = await provider.getNetwork();
-          const netId = String(network.chainId);
-          if (netId !== selectedChainId) {
-            await switchNetwork(selectedChainId, selectedRpc);
-          }
+          connectBtn.style.borderColor = '#4CAF50';
+          connectBtn.style.color = '#4CAF50';
           return true;
-        } catch (e) {
-          alert('连接钱包失败：' + friendlyError(e));
+        } catch (error) {
+          connectBtn.disabled = false;
+          alert('连接钱包失败：' + (error.shortMessage || error.message));
           return false;
         }
-      }
-
-      async function switchNetwork(chainId, rpcUrl) {
-        if (!window.ethereum) return;
-        const hexId = '0x' + parseInt(chainId).toString(16);
-        try {
-          await window.ethereum.request({
-            method: 'wallet_switchEthereumChain',
-            params: [{ chainId: hexId }]
-          });
-        } catch (e) {
-          if (e.code === 4902) {
-            const chainName = chainId === '31337' ? 'Localhost 8545' : 'Monad Testnet';
-            const explorer = chainId === '10143' ? 'https://testnet.monadexplorer.com/' : '';
-            try {
-              await window.ethereum.request({
-                method: 'wallet_addEthereumChain',
-                params: [{
-                  chainId: hexId, chainName,
-                  rpcUrls: [rpcUrl],
-                  nativeCurrency: chainId === '10143'
-                    ? { name: 'Monad', symbol: 'MON', decimals: 18 }
-                    : { name: 'Ether', symbol: 'ETH', decimals: 18 },
-                  blockExplorerUrls: explorer ? [explorer] : []
-                }]
-              });
-            } catch (e2) { throw e2; }
-          } else { throw e; }
-        }
-      }
-
-      netBtns.forEach(btn => {
-        btn.addEventListener('click', async function() {
-          netBtns.forEach(b => b.classList.remove('active'));
-          this.classList.add('active');
-          selectedChainId = this.dataset.chainid;
-          selectedRpc = this.dataset.rpc;
-          if (currentAccount) {
-            try {
-              await switchNetwork(selectedChainId, selectedRpc);
-              provider = new ethers.BrowserProvider(window.ethereum);
-              signer = await provider.getSigner();
-              contract = getContract();
-              refreshOrders();
-            } catch (e) {
-              alert('切换网络失败：' + friendlyError(e));
-            }
-          }
-        });
-      });
-
-      if (window.ethereum) {
-        window.ethereum.on('accountsChanged', function(accounts) {
-          if (accounts.length === 0) {
-            currentAccount = null;
-            walletAddr.classList.add('hidden');
-            connectBtn.textContent = '连接钱包';
-            connectBtn.style.borderColor = '#333';
-            connectBtn.style.color = '#e0e0e0';
-            pendingContainer.innerHTML = '<div class="empty-state">请先连接钱包</div>';
-            progressContainer.innerHTML = '<div class="empty-state">请先连接钱包</div>';
-            pendingCount.textContent = '';
-            progressCount.textContent = '';
-            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-          } else {
-            currentAccount = accounts[0].toLowerCase();
-            location.reload();
-          }
-        });
-        window.ethereum.on('chainChanged', function() {
-          location.reload();
-        });
       }
 
       async function loadAllOrders() {
@@ -396,12 +293,12 @@
                 <div class="order-item">
                   <div class="order-item-header">
                     <span class="order-id">#${o.id.toString()}</span>
-                    <span class="order-amount">${ethers.formatEther(o.amount)} ETH</span>
+                    <span class="order-amount">${ethers.formatEther(o.amount)} ${currency}</span>
                   </div>
                   <div class="order-meta">
                     用户: ${shortAddr(o.customer)}<br>
-                    餐费: ${ethers.formatEther(o.foodAmount)} ETH · 配送费: ${ethers.formatEther(o.deliveryFee)} ETH<br>
-                    备注: ${o.metadata || '(无)'}<br>
+                    餐费: ${ethers.formatEther(o.foodAmount)} ${currency} · 配送费: ${ethers.formatEther(o.deliveryFee)} ${currency}<br>
+                    备注: ${orderUI.note(o.metadata)}<br>
                     下单: ${ts.toLocaleString('zh-CN')}
                   </div>
                   <div class="order-actions">
@@ -430,10 +327,10 @@
                     <span class="status-badge status-${sName}">${sName}</span>
                   </div>
                   <div class="order-meta">
-                    用户: ${shortAddr(o.customer)} · 总额: ${ethers.formatEther(o.amount)} ETH<br>
-                    餐费: ${ethers.formatEther(o.foodAmount)} ETH · 配送费: ${ethers.formatEther(o.deliveryFee)} ETH<br>
+                    用户: ${shortAddr(o.customer)} · 总额: ${ethers.formatEther(o.amount)} ${currency}<br>
+                    餐费: ${ethers.formatEther(o.foodAmount)} ${currency} · 配送费: ${ethers.formatEther(o.deliveryFee)} ${currency}<br>
                     骑手: ${o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '待分配'}<br>
-                    备注: ${o.metadata || '(无)'}<br>
+                    备注: ${orderUI.note(o.metadata)}<br>
                     下单: ${ts.toLocaleString('zh-CN')}
                   </div>
                 </div>
@@ -452,7 +349,7 @@
               const ts = new Date(Number(o.timestamp) * 1000);
               return `<div class="order-item">
                 <div class="order-item-header"><span class="order-id">#${o.id.toString()}</span><span class="status-badge status-${STATUS_NAMES[status]}">${labels[status]}</span></div>
-                <div class="order-meta">用户: ${shortAddr(o.customer)} · 总额: ${ethers.formatEther(o.amount)} ETH (餐费 ${ethers.formatEther(o.foodAmount)} + 配送 ${ethers.formatEther(o.deliveryFee)})<br>骑手: ${o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '商家自配送'}<br>备注: ${o.metadata || '(无)'}<br>下单: ${ts.toLocaleString('zh-CN')}</div>
+                <div class="order-meta">用户: ${shortAddr(o.customer)} · 总额: ${ethers.formatEther(o.amount)} ${currency} (餐费 ${ethers.formatEther(o.foodAmount)} + 配送 ${ethers.formatEther(o.deliveryFee)})<br>骑手: ${o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '无骑手'}<br>备注: ${orderUI.note(o.metadata)}<br>下单: ${ts.toLocaleString('zh-CN')}</div>
               </div>`;
             }).join('');
           }
@@ -491,8 +388,7 @@
       }
 
       connectBtn.addEventListener('click', async function() {
-        await connectWallet();
-        if (currentAccount) {
+        if (await connectWallet()) {
           refreshOrders();
           startPolling();
         }

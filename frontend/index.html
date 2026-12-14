@@ -43,10 +43,11 @@
     </section>
 
     <div class="steps">
-      <strong>唯一测试顺序：</strong><br>
+      <strong>本地测试顺序：</strong><br>
       1. 终端 A：<code>npm run node</code><br>
       2. 终端 B：<code>npm run deploy:local</code>（自动同步最新地址）<br>
-      3. 用户端下单 → 商家端接单 → 骑手端抢单/送达 → 用户端确认收货 → 管理端核对分账
+      3. 终端 C：<code>npm run serve</code><br>
+      4. 用户端下单 → 商家端接单 → 骑手端抢单/送达 → 用户端确认收货 → 管理端核对分账
     </div>
     <p class="warning">本地链重启会清空订单和合约；每次重启后都必须重新执行 <code>npm run deploy:local</code>，再刷新页面。</p>
   </main>

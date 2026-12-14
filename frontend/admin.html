@@ -4,8 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🔮 平台控制台 - Web3 外卖</title>
-<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.0/dist/ethers.umd.min.js"></script>
+<script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
+  <script src="./order-abi.js"></script>
+  <script src="./order-ui.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
@@ -227,8 +229,8 @@
     <span class="status-text" id="statusText">已连接</span>
   </div>
   <div class="network-switch">
-    <button class="active" data-chain="31337" data-rpc="http://127.0.0.1:8545" data-addr="" data-name="Localhost (31337)">🏠 Hardhat</button>
-    <button data-chain="10143" data-rpc="https://testnet-rpc.monad.xyz" data-addr="" data-name="Monad Testnet (10143)">🌕 Monad</button>
+    <button class="active" data-chainid="31337">🏠 Hardhat</button>
+    <button data-chainid="10143">🌕 Monad</button>
   </div>
 </div>
 
@@ -342,71 +344,32 @@ const STATUS_COLORS = {
 const STATUS_ICONS = { Pending:'⏳', Accepted:'📋', Delivering:'🛵', Delivered:'📦', Completed:'✅', Cancelled:'❌', Disputed:'⚖️' };
 
 // --- State ---
-let provider, contract, networkCfg;
+orderUI.bindNetworks();
+const networkCfg = orderUI.network;
+const provider = new ethers.JsonRpcProvider(networkCfg.rpc);
+const suffix = ' ' + networkCfg.currency;
+let contract;
 let ordersCache = [];
-let eventsCache = [];
-let refreshTimer, blockTimer, eventTimer;
+const eventsCache = [];
 let isRefreshing = false;
 
-const CONFIGS = Object.fromEntries(
-  Object.entries(window.WEB3_FOOD_CONFIG.networks).map(([chainId, cfg]) => [
-    chainId, {
-      rpc: cfg.rpc,
-      addr: cfg.contractAddress,
-      name: `${cfg.name} (${chainId})`,
-      currency: cfg.currency
-    }
-  ])
-);
-
-const ABI = [
-  'function orderCount() view returns (uint256)',
-  'function protocolFees() view returns (uint256)',
-  'function merchantShare() view returns (uint256)',
-  'function riderShare() view returns (uint256)',
-  'function getOrder(uint256 orderId) view returns (tuple(uint256 id, address customer, address merchant, address rider, uint256 foodAmount, uint256 deliveryFee, uint256 amount, uint256 timestamp, uint8 status, string metadata))',
-  'event OrderCreated(uint256 indexed orderId, address indexed customer, uint256 amount)',
-  'event OrderCompleted(uint256 indexed orderId, uint256 merchantAmount, uint256 riderAmount, uint256 protocolAmount)'
-];
-
-// 新版分账模型：商家得餐费 90%，骑手得配送费 90%，协议得各自剩余的 10%（10%+10%）
-const FEE_MODEL = { merchant: 90, rider: 90, protocol: '10%+10%' };
-
-// --- Init ---
-function initNetwork(chainId) {
-  networkCfg = CONFIGS[chainId];
-  if (!networkCfg) return;
-  provider = new ethers.JsonRpcProvider(networkCfg.rpc);
-  contract = new ethers.Contract(networkCfg.addr, ABI, provider);
-
-  document.querySelectorAll('.network-switch button').forEach(b => b.classList.remove('active'));
-  document.querySelector(`.network-switch button[data-chain="${chainId}"]`).classList.add('active');
-  document.getElementById('networkName').textContent = networkCfg.name;
-  const addr = networkCfg.addr;
-  document.getElementById('contractAddr').textContent = addr.slice(0,10) + '...' + addr.slice(-6);
-
-  document.querySelectorAll('.dash-card .value').forEach(el => {
-    if (el.id !== 'totalOrders' && el.id !== 'completionRate') {
-      const suffix = chainId === '10143' ? ' MON' : ' ETH';
-      el.dataset.suffix = suffix;
-    }
-  });
-
-  refreshAll();
-}
-
-// --- Network Switch ---
-document.querySelectorAll('.network-switch button').forEach(btn => {
-  btn.addEventListener('click', function() {
-    const chain = this.dataset.chain;
-    initNetwork(chain);
-  });
-});
+document.getElementById('networkName').textContent = networkCfg.name + ' (' + networkCfg.chainId + ')';
+const addr = networkCfg.contractAddress;
+document.getElementById('contractAddr').textContent = addr.slice(0, 10) + '...' + addr.slice(-6);
 
 // --- Connect ---
 async function connect() {
   try {
-    await provider.getBlockNumber();
+    if ((await provider.getNetwork()).chainId !== BigInt(networkCfg.chainId)) {
+      throw new Error('RPC 网络与配置不一致');
+    }
+    if (!contract) {
+      if (!window.ORDER_ABI) throw new Error('缺少合约接口，请先编译合约并刷新页面。');
+      const candidate = new ethers.Contract(addr, window.ORDER_ABI, provider);
+      await orderUI.checkContract(candidate);
+      contract = candidate;
+      await setupEventListener();
+    }
     document.getElementById('statusDot').className = 'status-dot online';
     document.getElementById('statusText').textContent = '已连接';
     document.getElementById('errorBanner').classList.remove('visible');
@@ -415,7 +378,7 @@ async function connect() {
     document.getElementById('statusDot').className = 'status-dot offline';
     document.getElementById('statusText').textContent = '未连接';
     document.getElementById('errorBanner').classList.add('visible');
-    document.getElementById('errorMsg').textContent = '节点未启动，请先运行 npx hardhat node（当前: ' + networkCfg.rpc + '）';
+    document.getElementById('errorMsg').textContent = e.shortMessage || e.message;
     return false;
   }
 }
@@ -431,14 +394,14 @@ async function updateBlockNumber() {
 // --- Fetch all orders ---
 async function fetchAllOrders() {
   try {
-    const count = await contract.orderCount();
+    const [count, fees] = await Promise.all([contract.orderCount(), contract.protocolFees()]);
     const countNum = Number(count);
     document.getElementById('totalOrders').textContent = countNum;
 
     if (countNum === 0) {
       ordersCache = [];
       renderOrdersTable();
-      updateDashboard(null, countNum);
+      updateDashboard(null, countNum, fees);
       return [];
     }
 
@@ -465,7 +428,7 @@ async function fetchAllOrders() {
     orders.sort((a, b) => b.id - a.id);
     ordersCache = orders;
     renderOrdersTable();
-    updateDashboard(orders, countNum);
+    updateDashboard(orders, countNum, fees);
     return orders;
   } catch (e) {
     console.error('fetchAllOrders error', e);
@@ -474,22 +437,16 @@ async function fetchAllOrders() {
 }
 
 // --- Update Dashboard ---
-function updateDashboard(orders, count) {
-  const suffix = networkCfg.currency === 'MON' ? ' MON' : ' ETH';
-
-  // Protocol fees
-  contract.protocolFees().then(f => {
-    document.getElementById('protocolFees').textContent = ethers.formatEther(f) + suffix;
-  }).catch(() => {});
+function updateDashboard(orders, count, fees) {
+  document.getElementById('protocolFees').textContent = ethers.formatEther(fees) + suffix;
 
   // Merchant / Rider share
-  // 新版模型：不依赖合约 merchantShare/riderShare（旧 85/12），直接展示新分账模型
   document.getElementById('merchantPct').textContent = '90%';
   document.getElementById('riderPct').textContent = '90%';
-  document.getElementById('protocolPct').textContent = '10%+10%';
+  document.getElementById('protocolPct').textContent = '各 10%';
   document.getElementById('merchantBar').style.width = '90%';
   document.getElementById('riderBar').style.width = '90%';
-  document.getElementById('protocolBar').style.width = '20%';
+  document.getElementById('protocolBar').style.width = '10%';
 
   // Completion rate & total volume
   if (orders && orders.length > 0) {
@@ -548,8 +505,7 @@ function renderOrdersTable() {
     const colorClass = STATUS_COLORS[statusLabel] || 'cancelled';
     const time = o.timestamp > 0 ? new Date(o.timestamp * 1000).toLocaleString() : '--';
     const rider = o.rider && o.rider !== '0x0000000000000000000000000000000000000000'
-      ? o.rider.slice(0, 8) + '...' : '待抢单';
-    const suffix = networkCfg.currency === 'MON' ? ' MON' : ' ETH';
+      ? o.rider.slice(0, 8) + '...' : (o.status === 1 ? '待抢单' : '无骑手');
     const foodAmt = o.foodAmount !== undefined ? ethers.formatEther(o.foodAmount) : '--';
     const delAmt = o.deliveryFee !== undefined ? ethers.formatEther(o.deliveryFee) : '--';
     return `<tr>
@@ -580,7 +536,7 @@ async function refreshAll() {
       document.getElementById('completionRate').textContent = '--';
       document.getElementById('totalVolume').textContent = '--';
       document.getElementById('ordersBody').innerHTML =
-        '<tr><td colspan="9" class="no-orders">⚠ 节点未连接，无法读取数据</td></tr>';
+        '<tr><td colspan="9" class="no-orders">⚠ 未能读取合约数据</td></tr>';
       document.getElementById('statusGrid').innerHTML =
         '<div class="status-item" style="grid-column:1/-1;text-align:center;color:#666">等待连接...</div>';
       isRefreshing = false;
@@ -593,6 +549,8 @@ async function refreshAll() {
     document.getElementById('lastUpdate').textContent =
       '最后更新: ' + new Date().toLocaleTimeString();
   } catch (e) {
+    document.getElementById('protocolFees').textContent = '读取失败';
+    document.getElementById('lastUpdate').textContent = '刷新失败，请重试';
     console.error('refreshAll error', e);
   }
   isRefreshing = false;
@@ -603,21 +561,19 @@ async function refreshAll() {
 async function setupEventListener() {
   if (!contract) return;
   try {
-    contract.on('OrderCreated', (orderId, customer, amount, event) => {
+    await contract.on('OrderCreated', (orderId, customer, foodAmount, deliveryFee) => {
       const time = new Date().toLocaleTimeString();
       const id = Number(orderId);
-      const amt = ethers.formatEther(amount);
-      const suffix = networkCfg.currency === 'MON' ? ' MON' : ' ETH';
+      const amt = ethers.formatEther(foodAmount + deliveryFee);
       addEvent(`🆕 订单 #${id} 已创建`, `用户 ${customer.slice(0,8)}...  金额 ${amt} ${suffix}`, time);
 
       // Refresh data
       refreshAll();
     });
 
-    contract.on('OrderCompleted', (orderId, merchantAmt, riderAmt, protocolAmt, event) => {
+    await contract.on('OrderCompleted', (orderId, merchantAmt, riderAmt, protocolAmt, event) => {
       const time = new Date().toLocaleTimeString();
       const id = Number(orderId);
-      const suffix = networkCfg.currency === 'MON' ? ' MON' : ' ETH';
       addEvent(`✅ 订单 #${id} 已完成`,
         `商家 +${ethers.formatEther(merchantAmt)} | 骑手 +${ethers.formatEther(riderAmt)} | 协议 +${ethers.formatEther(protocolAmt)} ${suffix}`,
         time);
@@ -651,23 +607,9 @@ function addEvent(type, data, time) {
 }
 
 // --- Init ---
-async function init() {
-  initNetwork('31337');
-  setupEventListener();
-
-  // Block number refresh every 5s
-  blockTimer = setInterval(updateBlockNumber, 5000);
-
-  // Data refresh every 10s
-  refreshTimer = setInterval(refreshAll, 10000);
-
-  // Poll for events fallback every 5s (for providers that don't support WebSocket events well)
-  eventTimer = setInterval(async () => {
-    // Just refresh periodically; events come via logs
-  }, 5000);
-}
-
-init();
+refreshAll();
+setInterval(updateBlockNumber, 5000);
+setInterval(refreshAll, 10000);
 </script>
 </body>
 </html>

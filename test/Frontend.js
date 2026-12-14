@@ -1,0 +1,67 @@
+const { expect } = require("chai");
+const { ethers, artifacts } = require("hardhat");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+describe("T0 前端", function () {
+  function loadUI(chain) {
+    const context = { window: { WEB3_FOOD_CONFIG: require("../frontend/config") },
+      location: { search: "?chain=" + chain }, URLSearchParams };
+    const source = fs.readFileSync(require.resolve("../frontend/order-ui"), "utf8");
+    return vm.runInNewContext(source + "\norderUI", context);
+  }
+
+  it("顾客按自己的订单 ID 倒序翻页，兼容 ethers 的只读结果", () => {
+    const ui = loadUI(31337);
+    const ids = ethers.Result.fromItems([1n, 35n, 51n, 80n, 100n]);
+    expect(ui.customerPage(ids, 0, 2)).to.deep.equal([100n, 80n]);
+    expect(ui.customerPage(ids, 1, 2)).to.deep.equal([51n, 35n]);
+    expect(ui.customerPage(ids, 2, 2)).to.deep.equal([1n]);
+    expect(ui.customerPage(ids, 3, 2)).to.deep.equal([]);
+    expect(ui.customerPage([], 0, 2)).to.deep.equal([]);
+  });
+
+  it("切换币种并拒绝旧分账接口，检查无需连接公网", async () => {
+    const ui = loadUI(10143);
+    expect(ui.network.currency).to.equal("MON");
+    expect(loadUI(31337).network.currency).to.equal("ETH");
+    await ui.checkContract(await ethers.deployContract("OrderContract"));
+    await expect(ui.checkContract({
+      MERCHANT_SHARE: async () => 85n, RIDER_SHARE: async () => 12n,
+    })).to.be.rejectedWith("没有兼容的分账合约");
+    await expect(ui.checkContract({
+      MERCHANT_SHARE: () => { throw Object.assign(new Error(), { code: "CALL_EXCEPTION" }); },
+    })).to.be.rejectedWith("没有兼容的分账合约");
+  });
+
+  it("四端共用编译 ABI，能够解析真实下单回执和订单详情", async () => {
+    const { createServer } = require("../scripts/serve-frontend");
+    const server = createServer();
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const context = { window: {} };
+      const script = await fetch(base + "/order-abi.js");
+      expect(script.ok).to.equal(true);
+      vm.runInNewContext(await script.text(), context);
+      const abi = context.window.ORDER_ABI;
+      expect(abi).to.deep.equal((await artifacts.readArtifact("OrderContract")).abi);
+      for (const role of ["customer", "merchant", "rider", "admin"]) {
+        const html = await (await fetch(base + "/" + role + ".html")).text();
+        expect(html).to.include('src="./order-abi.js"');
+        expect(html).to.include("window.ORDER_ABI");
+        for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
+      }
+      const [customer, merchant] = await ethers.getSigners();
+      const order = await ethers.deployContract("OrderContract");
+      const client = new ethers.Contract(await order.getAddress(), abi, customer);
+      const receipt = await (await client.createOrder(merchant.address, 90, 10, "test", { value: 100 })).wait();
+      const event = client.interface.parseLog(receipt.logs[0]);
+      expect(event.name).to.equal("OrderCreated");
+      expect([...event.args]).to.deep.equal([1n, customer.address, 90n, 10n]);
+      expect((await client.getOrder(event.args.orderId)).deliveryFee).to.equal(10n);
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+});
