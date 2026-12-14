@@ -246,7 +246,7 @@
           return;
         }
         try {
-          const now = await orderUI.chainTime(contract);
+          const [now, stake] = await Promise.all([orderUI.chainTime(contract), contract.riderStake()]);
           const cnt = await contract.orderCount();
           const available = [];
           const delivering = [];
@@ -256,7 +256,8 @@
             try {
               const order = await contract.getOrder(i);
               const status = Number(order.status);
-              if (status === 1 && now <= order.deliveryDeadline && order.rider.toLowerCase() === ZERO_ADDR) {
+              if (status === 1 && now <= order.deliveryDeadline && order.customer.toLowerCase() !== currentAccount &&
+                  order.merchant.toLowerCase() !== currentAccount && order.rider.toLowerCase() === ZERO_ADDR) {
                 available.push(order);
               }
               if (status === 2 && order.rider.toLowerCase() === currentAccount) {
@@ -289,7 +290,9 @@
                 </div>
                 <div class="order-reward">🏆 骑手收益: ${ethers.formatEther(rewardWei)} ${currency} (配送费的 90%)</div>
                 <div class="order-actions">
-                  <button class="btn btn-sm btn-claim" onclick="window.claimOrder('${o.id}')">抢单</button>
+                  <div class="order-meta">送达截止 ${new Date(Number(o.deliveryDeadline) * 1000).toLocaleString('zh-CN')}<br>
+                    需质押 ${ethers.formatEther(stake)} ${currency} · 未送达超时全扣，主动放弃扣一半，争议裁决或逾期退还</div>
+                  <button class="btn btn-sm btn-claim" onclick="window.claimOrder('${o.id}', '${stake}')">质押并抢单</button>
                 </div>
               </div>`;
             });
@@ -315,6 +318,7 @@
                   下单: ${ts.toLocaleString('zh-CN')}
                 </div>
                 <div class="order-actions">
+                  <div>已质押 ${ethers.formatEther(o.lockedStake)} ${currency}</div>
                   ${orderUI.actions(o, now, 'rider')}
                   <button ${now > o.deliveryDeadline ? 'disabled' : ''} class="btn btn-sm btn-deliver" onclick="window.confirmDeliveryAction('${o.id}')">确认送达</button>
                 </div>
@@ -354,10 +358,15 @@
         }
       }
 
-      window.claimOrder = async function(orderId) {
+      window.claimOrder = async function(orderId, displayedStake) {
         if (!contract || !currentAccount) return;
         try {
-          const tx = await contract.claimOrder(orderId);
+          const value = BigInt(displayedStake);
+          if (await contract.riderStake() !== value) {
+            await loadAllOrders();
+            return alert('质押金额已调整，请核对新金额后重新抢单');
+          }
+          const tx = await contract.claimOrder(orderId, { value });
           const receipt = await tx.wait();
           if (receipt.status !== 1) throw new Error('交易已上链但执行失败');
           await loadAllOrders();

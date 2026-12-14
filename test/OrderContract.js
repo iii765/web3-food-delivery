@@ -3,6 +3,7 @@ const { expect } = require("chai");
 describe("OrderContract - Web3外卖平台", function () {
   let contract;
   let owner, customer, merchant, rider, stranger;
+  const STAKE = ethers.parseEther("0.01");
   const FOOD_AMOUNT = ethers.parseEther("0.09");
   const DELIVERY_FEE = ethers.parseEther("0.01");
   const ORDER_AMOUNT = FOOD_AMOUNT + DELIVERY_FEE;
@@ -93,7 +94,7 @@ describe("OrderContract - Web3外卖平台", function () {
 
     it("骑手抢单", async () => {
       await contract.connect(merchant).acceptOrder(orderId);
-      await contract.connect(rider).claimOrder(orderId);
+      await contract.connect(rider).claimOrder(orderId, { value: STAKE });
       const order = await contract.getOrder(orderId);
       expect(order.rider).to.equal(rider.address);
       expect(order.status).to.equal(2);
@@ -101,14 +102,14 @@ describe("OrderContract - Web3外卖平台", function () {
 
     it("骑手确认送达", async () => {
       await contract.connect(merchant).acceptOrder(orderId);
-      await contract.connect(rider).claimOrder(orderId);
+      await contract.connect(rider).claimOrder(orderId, { value: STAKE });
       await contract.connect(rider).confirmDelivery(orderId);
       expect((await contract.getOrder(orderId)).status).to.equal(3);
     });
 
     it("用户确认收货：餐费商家90%，配送费骑手90%，协议获得两项各10%", async () => {
       await contract.connect(merchant).acceptOrder(orderId);
-      await contract.connect(rider).claimOrder(orderId);
+      await contract.connect(rider).claimOrder(orderId, { value: STAKE });
       await contract.connect(rider).confirmDelivery(orderId);
 
       await expect(contract.connect(customer).confirmReceipt(orderId))
@@ -170,10 +171,10 @@ describe("OrderContract - Web3外卖平台", function () {
     await createOrder();
     await contract.connect(stranger).createOrder(merchant.address, 101, 9, "other", { value: 110 });
     await contract.connect(merchant).acceptOrder(1);
-    await contract.connect(rider).claimOrder(1);
+    await contract.connect(rider).claimOrder(1, { value: STAKE });
     await contract.connect(rider).confirmDelivery(1);
     await expect(contract.connect(customer).confirmReceipt(1)).to.changeEtherBalances(
-      [merchant, rider, contract], [MERCHANT_AMOUNT, RIDER_AMOUNT, PROTOCOL_AMOUNT - ORDER_AMOUNT]
+      [merchant, rider, contract], [MERCHANT_AMOUNT, RIDER_AMOUNT + STAKE, PROTOCOL_AMOUNT - ORDER_AMOUNT - STAKE]
     );
     await expect(contract.connect(customer).cancelOrder(2)).to.changeEtherBalances(
       [customer, contract], [ORDER_AMOUNT, -ORDER_AMOUNT]
@@ -235,24 +236,24 @@ describe("OrderContract - Web3外卖平台", function () {
     it("到期后，即使尚未退款也不能再抢单或转入争议", async () => {
       await contract.connect(merchant).acceptOrder(1);
       await atDeadline(1);
-      await expect(contract.connect(rider).claimOrder(1)).to.be.revertedWith("Delivery expired");
+      await expect(contract.connect(rider).claimOrder(1, { value: STAKE })).to.be.revertedWith("Delivery expired");
       await expect(contract.connect(merchant).disputeOrder(1, "late")).to.be.revertedWith("Delivery expired");
     });
 
     it("配送超时不能标记送达，退款保留其他订单托管款", async () => {
       await createOrder();
       await contract.connect(merchant).acceptOrder(1);
-      await contract.connect(rider).claimOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
       await atDeadline(1);
       await expect(contract.connect(rider).confirmDelivery(1)).to.be.revertedWith("Delivery expired");
       await expect(contract.connect(customer).claimTimeoutRefund(1))
-        .to.changeEtherBalance(customer, ORDER_AMOUNT);
+        .to.changeEtherBalance(customer, ORDER_AMOUNT + STAKE);
       expect(await ethers.provider.getBalance(await contract.getAddress())).to.equal(ORDER_AMOUNT);
     });
 
     it("截止当秒仍可送达，已送达和争议中的订单不可按配送超时退款", async () => {
       await contract.connect(merchant).acceptOrder(1);
-      await contract.connect(rider).claimOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
       await atDeadline();
       await contract.connect(rider).confirmDelivery(1);
       await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Invalid order status");
@@ -266,7 +267,7 @@ describe("OrderContract - Web3外卖平台", function () {
     beforeEach(async () => {
       await createOrder();
       await contract.connect(merchant).acceptOrder(1);
-      await contract.connect(rider).claimOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
       await contract.connect(rider).confirmDelivery(1);
       deadline = Number((await contract.getOrder(1)).deliveredAt) + 86400;
     });
@@ -292,7 +293,7 @@ describe("OrderContract - Web3外卖平台", function () {
     async function dispute(withRider = true, food = 101n, delivery = 9n) {
       await contract.connect(customer).createOrder(merchant.address, food, delivery, "test", { value: food + delivery });
       await contract.connect(merchant).acceptOrder(1);
-      if (withRider) await contract.connect(rider).claimOrder(1);
+      if (withRider) await contract.connect(rider).claimOrder(1, { value: STAKE });
       await contract.connect(customer).disputeOrder(1, "wrong meal");
       return Number((await contract.getOrder(1)).disputedAt) + 72 * 3600;
     }
@@ -323,7 +324,7 @@ describe("OrderContract - Web3外卖平台", function () {
         const [m, r, fee, refund] = expected;
         const tx = await contract.resolveDispute(1, bps);
         await expect(tx).to.emit(contract, "DisputeResolved").withArgs(1, bps, refund, false);
-        await expect(tx).to.changeEtherBalances([customer, merchant, rider], [refund, m, r]);
+        await expect(tx).to.changeEtherBalances([customer, merchant, rider], [refund, m, r + (hasRider ? STAKE : 0n)]);
         expect([...(await contract.settlements(1))]).to.deep.equal(expected);
         expect(m + r + fee + refund).to.equal(110n);
         expect(await contract.protocolFees()).to.equal(fee);
@@ -346,8 +347,64 @@ describe("OrderContract - Web3外卖平台", function () {
       await expect(contract.resolveDispute(1, 0)).to.be.revertedWith("Dispute expired");
       await expect(contract.connect(merchant).submitEvidence(1, "late")).to.be.revertedWith("Dispute expired");
       await expect(contract.connect(stranger).claimStaleDispute(1)).to.be.revertedWith("Only customer");
-      await expect(contract.connect(customer).claimStaleDispute(1)).to.changeEtherBalance(customer, 110n);
+      await expect(contract.connect(customer).claimStaleDispute(1)).to.changeEtherBalances([customer, rider], [110n, STAKE]);
       await expect(contract.connect(customer).claimStaleDispute(1)).to.be.revertedWith("Invalid order status");
+      expect(await ethers.provider.getBalance(await contract.getAddress())).to.equal(0);
+    });
+  });
+
+  describe("T2 骑手质押", () => {
+    beforeEach(async () => {
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(1);
+    });
+
+    it("金额必须恰好相等，且顾客、商家不能担任本单骑手", async () => {
+      for (const value of [0n, STAKE - 1n, STAKE + 1n]) {
+        await expect(contract.connect(rider).claimOrder(1, { value })).to.be.revertedWith("Incorrect stake");
+      }
+      await expect(contract.connect(customer).claimOrder(1, { value: STAKE })).to.be.revertedWith("Customer cannot be rider");
+      await expect(contract.connect(merchant).claimOrder(1, { value: STAKE })).to.be.revertedWith("Merchant cannot be rider");
+    });
+
+    it("仅管理员可调非零质押，不改变在途实缴金额，正常收货退回原质押", async () => {
+      await expect(contract.connect(stranger).setRiderStake(7)).to.be.revertedWith("Only owner");
+      await expect(contract.setRiderStake(0)).to.be.revertedWith("Invalid stake");
+      await expect(contract.connect(rider).claimOrder(1, { value: STAKE }))
+        .to.emit(contract, "RiderStaked").withArgs(1, rider.address, STAKE);
+      await contract.setRiderStake(7);
+      expect((await contract.getOrder(1)).lockedStake).to.equal(STAKE);
+      await contract.connect(rider).confirmDelivery(1);
+      await expect(contract.connect(customer).confirmReceipt(1)).to.changeEtherBalance(rider, STAKE + RIDER_AMOUNT);
+      expect((await contract.getOrder(1)).lockedStake).to.equal(0);
+    });
+
+    it("放弃限本单骑手，奇数质押罚金向下取整，可重新抢单且期限保持不变", async () => {
+      await contract.setRiderStake(7);
+      await contract.connect(rider).claimOrder(1, { value: 7 });
+      const deadline = (await contract.getOrder(1)).deliveryDeadline;
+      await expect(contract.connect(stranger).abandonOrder(1)).to.be.revertedWith("Only assigned rider");
+      const tx = await contract.connect(rider).abandonOrder(1);
+      await expect(tx).to.emit(contract, "RiderSlashed").withArgs(1, rider.address, 3);
+      await expect(tx).to.emit(contract, "RiderAbandoned").withArgs(1, rider.address, 4);
+      await expect(tx).to.changeEtherBalances([customer, rider], [3n, 4n]);
+      const order = await contract.getOrder(1);
+      expect(order.status).to.equal(1);
+      expect(order.rider).to.equal(ethers.ZeroAddress);
+      expect(order.lockedStake).to.equal(0);
+      await contract.connect(stranger).claimOrder(1, { value: 7 });
+      expect((await contract.getOrder(1)).deliveryDeadline).to.equal(deadline);
+      await expect(contract.connect(rider).confirmDelivery(1)).to.be.revertedWith("Only assigned rider");
+    });
+
+    it("过期不能通过放弃减少扣款，第三方触发后本金和质押全部归顾客", async () => {
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      await ethers.provider.send("evm_increaseTime", [7201]);
+      await expect(contract.connect(rider).abandonOrder(1)).to.be.revertedWith("Delivery expired");
+      const tx = await contract.connect(stranger).claimTimeoutRefund(1);
+      await expect(tx).to.emit(contract, "RiderSlashed").withArgs(1, rider.address, STAKE);
+      await expect(tx).to.changeEtherBalances([customer, rider], [ORDER_AMOUNT + STAKE, 0n]);
+      expect((await contract.getOrder(1)).compensation).to.equal(STAKE);
       expect(await ethers.provider.getBalance(await contract.getAddress())).to.equal(0);
     });
   });
@@ -356,7 +413,7 @@ describe("OrderContract - Web3外卖平台", function () {
     it("仅owner可以提取累积协议费", async () => {
       await createOrder();
       await contract.connect(merchant).acceptOrder(1);
-      await contract.connect(rider).claimOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
       await contract.connect(rider).confirmDelivery(1);
       await contract.connect(customer).confirmReceipt(1);
 

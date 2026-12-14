@@ -21,7 +21,7 @@ const orderUI = (() => {
     try {
       const [merchant, rider] = await Promise.all([contract.MERCHANT_SHARE(), contract.RIDER_SHARE()]);
       if (merchant === 90n && rider === 90n && await contract.RECEIPT_WINDOW() === 86400n &&
-          await contract.disputeGracePeriod() === 259200n) return;
+          await contract.disputeGracePeriod() === 259200n && await contract.riderStake() > 0n) return;
     } catch (error) {
       if (!["BAD_DATA", "CALL_EXCEPTION"].includes(error.code)) throw error;
     }
@@ -94,6 +94,9 @@ const orderUI = (() => {
     if (now > deadline && status > 0) {
       html += delivered ? button('settleUnconfirmed', '期满结算') : button('claimTimeoutRefund', '超时退款给顾客');
     }
+    if (status === 2 && role === 'rider' && now <= deadline) {
+      html += button('abandonOrder', '放弃配送（扣 50% 质押）');
+    }
     if (status > 0 && now <= deadline) html += button('disputeOrder', '发起争议');
     return html;
   }
@@ -103,9 +106,10 @@ const orderUI = (() => {
       const button = event.target.closest('button[data-action]');
       if (!button) return;
       const { action, order } = button.dataset;
-      if (!['settleUnconfirmed', 'claimTimeoutRefund', 'claimStaleDispute', 'disputeOrder', 'submitEvidence'].includes(action)) return;
+      if (!['settleUnconfirmed', 'claimTimeoutRefund', 'claimStaleDispute', 'abandonOrder', 'disputeOrder', 'submitEvidence'].includes(action)) return;
       button.disabled = true;
       try {
+        if (action === 'abandonOrder' && !confirm('放弃订单将扣除一半质押给顾客，确认放弃？')) return;
         const args = [order];
         if (action === 'disputeOrder' || action === 'submitEvidence') {
           const label = action === 'disputeOrder' ? '争议原因' : '证据摘要或引用';

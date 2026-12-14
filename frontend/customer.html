@@ -404,6 +404,7 @@
             <div><span style="color:#888">配送费</span><br><span style="font-weight:600">${deliveryEth} ${currency}</span></div>
             <div style="grid-column:span 2"><span style="color:#888">商家</span><br><span style="font-family:monospace;font-size:12px">${shortAddr(merchantAddr)}</span></div>
             ${riderAddr !== ZERO_ADDR ? `<div style="grid-column:span 2"><span style="color:#888">骑手</span><br><span style="font-family:monospace;font-size:12px">${shortAddr(riderAddr)}</span></div>` : ''}
+            ${order.compensation > 0n ? `<div>已获质押赔付（订单款之外） ${ethers.formatEther(order.compensation)} ${currency}</div>` : ''}
             <div style="grid-column:span 2"><span style="color:#888">备注</span><br>${orderUI.note(order.metadata)}</div>
             <div style="grid-column:span 2"><span style="color:#888">状态</span><br><span class="status-badge status-${sName}">${sName}</span></div>
           </div>

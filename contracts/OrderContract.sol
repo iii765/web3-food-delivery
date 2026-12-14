@@ -15,6 +15,8 @@ contract OrderContract {
     // ============ 状态变量 ============
 
     address public owner;              // 协议管理员
+    uint256 public constant ABANDON_PENALTY = 50;
+    uint256 public riderStake = 0.01 ether;
     uint256 public constant disputeGracePeriod = 72 hours;
     uint256 public constant RECEIPT_WINDOW = 24 hours;
     uint256 public deliveryTimeout;
@@ -49,6 +51,8 @@ contract OrderContract {
         OrderStatus status;
         uint256 deliveryDeadline; // 下单时锁定，不受后续改参数影响
         uint256 deliveredAt;
+        uint256 lockedStake;
+        uint256 compensation;
         uint256 disputedAt;
         string disputeReason;
         string metadata;        // 订单详情IPFS hash / JSON string
@@ -73,6 +77,10 @@ contract OrderContract {
 
     event OrderCreated(uint256 indexed orderId, address indexed customer, uint256 foodAmount, uint256 deliveryFee);
     event OrderAccepted(uint256 indexed orderId, address indexed merchant);
+    event RiderStakeUpdated(uint256 amount);
+    event RiderStaked(uint256 indexed orderId, address indexed rider, uint256 amount);
+    event RiderSlashed(uint256 indexed orderId, address indexed rider, uint256 amount);
+    event RiderAbandoned(uint256 indexed orderId, address indexed rider, uint256 returned);
     event RiderAssigned(uint256 indexed orderId, address indexed rider);
     event OrderDelivered(uint256 indexed orderId);
     event OrderCompleted(uint256 indexed orderId, uint256 merchantAmount, uint256 riderAmount, uint256 protocolAmount);
@@ -110,6 +118,12 @@ contract OrderContract {
     constructor(uint256 initialTimeout) {
         owner = msg.sender;
         setDeliveryTimeout(initialTimeout);
+    }
+
+    function setRiderStake(uint256 amount) external onlyOwner {
+        require(amount > 0, "Invalid stake");
+        riderStake = amount;
+        emit RiderStakeUpdated(amount);
     }
 
     function setDeliveryTimeout(uint256 timeout) public onlyOwner {
@@ -159,6 +173,8 @@ contract OrderContract {
             deliveryDeadline: block.timestamp + deliveryTimeout,
             status: OrderStatus.Pending,
             deliveredAt: 0,
+            lockedStake: 0,
+            compensation: 0,
             disputedAt: 0,
             disputeReason: "",
             metadata: _metadata
@@ -188,7 +204,7 @@ contract OrderContract {
      * @dev 商家接单后状态变为 Accepted，骑手调此函数抢单
      */
     function claimOrder(uint256 _orderId)
-        external
+        external payable
         inStatus(_orderId, OrderStatus.Accepted)
         withinDelivery(_orderId)
     {
@@ -196,9 +212,29 @@ contract OrderContract {
         require(msg.sender != order.customer, "Customer cannot be rider");
         require(msg.sender != order.merchant, "Merchant cannot be rider");
 
+        require(msg.value == riderStake, "Incorrect stake");
+        order.lockedStake = msg.value;
         order.rider = payable(msg.sender);
+        emit RiderStaked(_orderId, msg.sender, msg.value);
         order.status = OrderStatus.Delivering;
         emit RiderAssigned(_orderId, msg.sender);
+    }
+
+    function abandonOrder(uint256 orderId)
+        external inStatus(orderId, OrderStatus.Delivering) withinDelivery(orderId)
+    {
+        Order storage order = orders[orderId];
+        require(msg.sender == order.rider, "Only assigned rider");
+        uint256 stake = order.lockedStake;
+        uint256 penalty = _portion(stake, ABANDON_PENALTY * 100);
+        order.lockedStake = 0;
+        order.compensation += penalty;
+        order.rider = payable(address(0));
+        order.status = OrderStatus.Accepted;
+        emit RiderSlashed(orderId, msg.sender, penalty);
+        emit RiderAbandoned(orderId, msg.sender, stake - penalty);
+        _pay(order.customer, penalty);
+        _pay(msg.sender, stake - penalty);
     }
 
     /**
@@ -258,11 +294,20 @@ contract OrderContract {
     }
 
     function _cancelAndRefund(Order storage order) internal {
+        // 只有未送达超时从 Delivering 直接取消。争议即使全退，也不扣骑手质押。
+        uint256 stake = order.lockedStake;
+        bool slash = order.status == OrderStatus.Delivering;
+        order.lockedStake = 0;
+        if (slash) {
+            order.compensation += stake;
+            emit RiderSlashed(order.id, order.rider, stake);
+        }
         order.status = OrderStatus.Cancelled;
         settlements[order.id].customerRefund = order.amount;
         emit OrderCancelled(order.id);
 
-        _pay(order.customer, order.amount);
+        _pay(order.customer, order.amount + (slash ? stake : 0));
+        if (!slash) _pay(order.rider, stake);
     }
 
     /**
@@ -354,10 +399,12 @@ contract OrderContract {
 
         uint256 protocolAmount = order.amount - refund - merchantAmount - riderAmount;
         settlements[order.id] = Settlement(merchantAmount, riderAmount, protocolAmount, refund);
+        uint256 stake = order.lockedStake;
+        order.lockedStake = 0;
         protocolFees += protocolAmount;
         emit OrderCompleted(order.id, merchantAmount, riderAmount, protocolAmount);
         _pay(order.merchant, merchantAmount);
-        _pay(order.rider, riderAmount);
+        _pay(order.rider, riderAmount + stake);
         _pay(order.customer, refund);
     }
 
