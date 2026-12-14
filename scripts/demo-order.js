@@ -1,4 +1,4 @@
-const assert = require("node:assert/strict");
+const { runOrder } = require("./run-order");
 const { ethers, network, artifacts } = require("hardhat");
 const { networks } = require("../frontend/config");
 
@@ -26,37 +26,8 @@ async function main() {
 
   const food = ethers.parseEther("0.09");
   const delivery = ethers.parseEther("0.01");
-  const receipt = await (await contract.connect(customer).createOrder(
-    merchant.address, food, delivery, "黄焖鸡米饭 + 可乐", { value: food + delivery }
-  )).wait();
-  const created = receipt.logs.find(log => log.fragment?.name === "OrderCreated");
-  const id = created.args.orderId;
-  console.log(`[1/5] 订单 #${id} 创建成功`);
-  await (await contract.connect(merchant).acceptOrder(id)).wait();
-  console.log("[2/5] 商家接单");
-  const stake = await contract.riderStake();
-  await (await contract.connect(rider).claimOrder(id, { value: stake })).wait();
-  console.log("[3/5] 骑手抢单");
-  await (await contract.connect(rider).confirmDelivery(id)).wait();
-  console.log("[4/5] 确认送达");
-
-  // 只比较结算交易前后余额，排除骑手、商家此前支付的 gas。
-  const balances = () => Promise.all([
-    ethers.provider.getBalance(merchant.address),
-    ethers.provider.getBalance(rider.address),
-    contract.protocolFees(),
-  ]);
-  const before = await balances();
-  await (await contract.connect(customer).confirmReceipt(id)).wait();
-  const received = (await balances()).map((value, i) => value - before[i]);
-  const merchantAmount = food * await contract.MERCHANT_SHARE() / 100n;
-  const riderAmount = delivery * await contract.RIDER_SHARE() / 100n;
-  assert.equal((await contract.getOrder(id)).status, 4n);
-  assert.equal((await contract.getOrder(id)).lockedStake, 0n);
-  console.log("退回骑手质押", ethers.formatEther(stake), "ETH");
-  received[1] -= stake;
-  assert.deepEqual(received, [merchantAmount, riderAmount, food + delivery - merchantAmount - riderAmount]);
-  console.log("[5/5] 顾客确认收货，到账核对通过");
+  const received = await runOrder(contract, [customer, merchant, rider], food, delivery,
+    await contract.riderStake(), console.log);
   received.forEach((value, i) => console.log(["商家", "骑手", "协议"][i], ethers.formatEther(value), "ETH"));
 }
 

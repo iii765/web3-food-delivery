@@ -23,9 +23,13 @@ function updateLocalFrontendConfig(address) {
 
 async function main() {
   const OrderContract = await hre.ethers.getContractFactory("OrderContract");
+  const started = Date.now();
   const contract = await OrderContract.deploy(7200);
+  console.log("部署交易", contract.deploymentTransaction().hash);
   await contract.waitForDeployment();
 
+  const receipt = await contract.deploymentTransaction().wait();
+  console.log(`部署区块 ${receipt.blockNumber} · gas ${receipt.gasUsed} · 耗时 ${Date.now() - started} ms`);
   const address = await contract.getAddress();
   console.log(`✅ OrderContract deployed to: ${address}`);
 
