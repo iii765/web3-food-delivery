@@ -1,7 +1,7 @@
 # HANDOFF — Web3 外卖平台
 
 > 供后继开发者 / AI 编码代理（Codex、Claude Code 等）接手使用。
-> T0 更新于 2026-12-14
+> 本地版本更新于 2026-12-14
 
 ## 1. 项目概览
 
@@ -9,7 +9,7 @@
 
 - 技术栈：Solidity `0.8.24` + Hardhat + ethers.js v6 + 原生 HTML/JS 前端
 - 合约：`contracts/OrderContract.sol`
-- 测试：`test/OrderContract.js`、`test/Baseline.js`、`test/Frontend.js`，T0 基线为 **23 passing**
+- 测试：`test/OrderContract.js`、`test/Baseline.js`、`test/Frontend.js`、`test/Verification.js`，本地基线为 **53 passing**
 - 网络：本地 Hardhat（chainId `31337`，RPC `http://127.0.0.1:8545`）、Monad Testnet（chainId `10143`，RPC `https://testnet-rpc.monad.xyz`）
 
 ## 2. 分账规则（当前实现）
@@ -30,15 +30,17 @@
 
 1. **用户**：创建订单（托管餐费+配送费）→ 待接单可取消 → 确认收货触发分账
 2. **商家**：接单 → 等待骑手抢单
-3. **骑手**：抢单 → 确认送达
-4. **管理员**：看板只读查询订单、事件和协议费。发起和裁决争议目前需调用合约接口
+3. **骑手**：质押抢单 → 确认送达。主动放弃扣半，配送超时全扣，争议裁决和仲裁超时均退质押
+4. **管理员**：看板浏览无需授权，裁决争议需管理员签名。三方可通过各自页面提交争议与证据引用
 
 ## 4. 目录结构
 
 ```
 contracts/OrderContract.sol   核心合约
 scripts/deploy-order.js       部署脚本
-scripts/demo-order.js         演示下单流程
+scripts/demo-order.js         本地演示入口
+scripts/run-order.js          共用五步订单和资金核对
+scripts/verify-monad.js       T6 演练、预检和验证工具
 scripts/serve-frontend.js     本地静态服务器
 frontend/customer.html        用户端
 frontend/merchant.html        商家端
@@ -62,19 +64,21 @@ localhost 部署会同步本地合约地址。另开终端运行 `npm run demo`�
 ## 6. 测试
 
 ```bash
-npx hardhat test        # 期望：23 passing
+npx hardhat test        # 期望：53 passing
 ```
 
 提交前必须通过。
 
 ## 7. 已知待办
 
-- [ ] 争议处理流程只做了骨架，缺少仲裁时限与双方举证结构
-- [ ] 骑手抢单缺少质押/惩罚机制，存在恶意抢单无成本问题
-- [ ] 订单超时未送达没有自动退款路径
+- [x] T1 逐单固定送达截止时间，默认 2 小时。送达后保留 24 小时申诉期，逾期无争议可代结算。
+- [x] T3 证据引用、部分退款和 72 小时仲裁。超过期限顾客可领回全款。
+- [x] T2 质押、放弃和赔付，订单独立记账。
+- [x] T4 商家和骑手分队列分页，顾客查询保留兼容接口。
+- [x] T6 工具本地演练，详见 [部署清单](DEPLOY-MONAD.md)。
 - [ ] 前端网络切换在部分 MetaMask 版本仍有边缘情况
 - [ ] 当前新版尚未在 Monad Testnet 验证，现有地址运行旧合约
-- [ ] 商家、骑手和管理端仍按编号查全量订单，顾客端已按个人订单 ID 分页读取详情
+- [ ] 管理看板仍全量查询，顾客端先获取全部个人 ID 再分页查详情，数据量增大后需单独优化
 
 ## 8. 给编码代理的约束
 
@@ -85,9 +89,9 @@ npx hardhat test        # 期望：23 passing
 5. 前端保持零构建（原生 HTML/JS），不引入框架，除非需求明确
 6. 提交信息用中文或英文皆可，但需说明「改了什么、为什么」
 
-## 9. T0 验证范围
+## 9. 本地验证范围
 
-T0 本地验证覆盖部署、演示、四端接口和多订单资金。测试网未部署新版，未做真实 MetaMask 签名验收。
+本地验证覆盖部署、演示、四端接口、多订单资金及 T1 至 T4 的回归场景。测试网未部署新版，未做真实 MetaMask 签名验收。
 已加入 `.gitattributes`（统一 LF）与 `.nvmrc`（Node 22），便于跨平台交接。
 
 ## 10. 在另一台机器 / 另一个 Agent 上接手（Windows）
@@ -126,7 +130,7 @@ PRIVATE_KEY=0x<64 位十六进制私钥>
 
 ```powershell
 npx hardhat test
-# 期望最后一行：23 passing
+# 期望最后一行：53 passing
 ```
 
 任务队列和完成记录见根目录 `TASKS.md`。
@@ -163,7 +167,7 @@ node scripts/serve-frontend.js
 
 1. 同一时间只允许一个 Agent 写代码，避免双向冲突
 2. Windows 侧一律开分支（`feat/xxx` / `fix/xxx`），不直接推 `main`
-3. 改完推分支，由主仓库 review 后合并
+3. 本轮保留本地分支和提交，未经用户后续授权不推送或合并
 4. 任何合约改动必须同步 `test/OrderContract.js`，提交前 `npx hardhat test` 全绿
 5. 分账比例、手续费归属属产品决策，不得自行调整
 

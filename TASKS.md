@@ -2,7 +2,7 @@
 
 > 供接手 Agent 使用。每完成一项：勾掉复选框、补一条提交、跑测试。
 > 全局约束见 `HANDOFF.md` 第 8 节，Windows 环境见第 10 节。
-> 基线：`npx hardhat test` = **23 passing**（T0）。任何改动后必须仍然全绿。
+> 基线：`npx hardhat test` = **53 passing**（含 T6 本地演练）。任何改动后必须仍然全绿。
 
 ## 任务选择规则
 
@@ -157,11 +157,12 @@
 ## T6 · Monad 测试网真实链路验证 【P1】
 
 **现状**
+- [x] 已提供三钱包本地演练、只读部署预检和独立测试网签名命令。未部署或广播，以下公网验收框保留未勾选。
 - 现有 Monad 地址的运行字节码匹配旧版，见 [部署清单](DEPLOY-MONAD.md)。当前版本只通过本地验证。
 
 **目标**
 - 用 `.env` 中的测试网私钥部署最新合约到 Monad Testnet（chainId 10143）
-- 当前 `scripts/demo-order.js` 限本地链。先实现面向已部署测试网合约的三角色签名流程，再完成一笔测试网订单（下单→接单→抢单→送达→确认收货）
+- `scripts/demo-order.js` 限本地链。后续通过 `scripts/verify-monad.js` 在已部署测试网合约上完成一笔测试网订单（下单→接单→抢单→送达→确认收货）
 - 把部署地址、tx hash、区块浏览器链接、耗时与 gas 记入 `DEPLOY-MONAD.md`
 - 更新 `frontend/config.js` 的 10143 `contractAddress`
 
@@ -184,4 +185,4 @@
 | T3 争议结构化 | 本地完成 | feat/t3-dispute-resolution | 5077b31 | 40 passing |
 | T4 事件索引 | 本地完成 | feat/t4-role-orders | 33a920e | 50 passing |
 | T5 文档统一 | 并入 T0 | fix/t0-project-baseline | `bc5a31b`、`94a848e` | 23 passing |
-| T6 Monad 验证 | 未开始 | — | — | — |
+| T6 Monad 验证 | 工具已演练，公网未执行 | feat/t6-monad-verification | c37785d | 53 passing |
