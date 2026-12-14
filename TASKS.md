@@ -122,21 +122,25 @@
 
 ## T4 · 事件索引层 / 角色订单视图 【P1】
 
-**现状**
+**实施前**
 - 顾客端使用 `getCustomerOrders` 分页读取订单详情。商家端、骑手端和管理端仍按编号遍历全部订单
 - 订单量上来后前端 RPC 查询会明显变慢
 
-**目标**
+**本地实现与约定**
+
+商家待接单独索引，商家历史包含接单前取消的本店订单。骑手参与历史按单去重，重抢移回第一页。队列以末项补位，页面每轮在同一块查询。offset 越界或 limit 为零返回空数组，超长 limit 截至剩余长度。
+
+**原目标**
 - 新增 `merchantOrders[address] => uint256[]`、`riderOrders[address] => uint256[]`
 - 在 `acceptOrder` 时写入商家列表，`claimOrder` 时写入骑手列表
 - 提供带分页的 getter：`getMerchantOrders(address, uint256 offset, uint256 limit)` 及骑手版
 - 保留原有 `getCustomerOrders` 不变（前端兼容）
 
 **验收标准（必须有对应测试）**
-- [ ] 接单后商家列表包含该订单，且只包含自己的
-- [ ] 抢单后骑手列表包含该订单
-- [ ] 分页 offset/limit 越界时返回空数组而非 revert
-- [ ] 原有测试全部仍通过
+- [x] 接单后商家列表包含该订单，且只包含自己的
+- [x] 抢单后骑手列表包含该订单
+- [x] 分页 offset/limit 越界时返回空数组而非 revert
+- [x] 原有测试全部仍通过
 
 **涉及文件**：`contracts/OrderContract.sol`、`test/OrderContract.js`、`frontend/merchant.html`、`frontend/rider.html`
 
@@ -178,6 +182,6 @@
 | T1 超时退款 | 本地完成 | feat/t1-timeout-refund | 598cd6d | 32 passing |
 | T2 骑手质押 | 本地完成 | feat/t2-rider-stake | 5ad7720 | 44 passing |
 | T3 争议结构化 | 本地完成 | feat/t3-dispute-resolution | 5077b31 | 40 passing |
-| T4 事件索引 | 未开始 | — | — | — |
+| T4 事件索引 | 本地完成 | feat/t4-role-orders | 33a920e | 50 passing |
 | T5 文档统一 | 并入 T0 | fix/t0-project-baseline | `bc5a31b`、`94a848e` | 23 passing |
 | T6 Monad 验证 | 未开始 | — | — | — |
