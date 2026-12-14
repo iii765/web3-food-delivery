@@ -301,9 +301,6 @@
       // -------- CONFIG --------
       orderUI.bindNetworks();
       const { currency } = orderUI.network;
-      // 新版结算比例：商家获得 foodAmount*90%，骑手获得 deliveryFee*90%，余款计入协议费
-      const MERCHANT_EARN_PCT = 90n;
-      const RIDER_EARN_PCT = 90n;
       const STATUS_NAMES = ['Pending','Accepted','Delivering','Delivered','Completed','Cancelled','Disputed'];
       const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
@@ -369,7 +366,7 @@
         return STATUS_NAMES[s] || 'Unknown';
       }
 
-      function renderSingleOrder(order, now) {
+      function renderSingleOrder(order, now, settlement) {
         const status = Number(order.status);
         const sName = getStatusName(status);
         const isCustomer = currentAccount && order.customer.toLowerCase() === currentAccount;
@@ -427,20 +424,15 @@
 
         // Split display if completed
         let splitHtml = '';
-        if (status === 4) {
-          const foodWei = BigInt(order.foodAmount);
-          const deliveryWei = BigInt(order.deliveryFee);
-          const merchantWei = foodWei * MERCHANT_EARN_PCT / 100n;
-          const noRider = riderAddr === ZERO_ADDR;
-          const riderWei = noRider ? 0n : deliveryWei * RIDER_EARN_PCT / 100n;
-          const refundWei = noRider ? deliveryWei : 0n;
-          const protocolWei = order.amount - merchantWei - riderWei - refundWei;
+        if (settlement) {
+          const { merchantAmount, riderAmount, protocolAmount, customerRefund } = settlement;
           splitHtml = `
             <div class="split-display">
               <div class="split-title">结算明细</div>
-              <div class="split-row merchant"><span>👨‍🍳 商家 (餐费 90%)</span><span class="value">${ethers.formatEther(merchantWei)} ${currency}</span></div>
-              <div class="split-row rider"><span>${noRider ? "顾客（退回配送费）" : "🛵 骑手 (配送费 90%)"}</span><span class="value">${ethers.formatEther(noRider ? refundWei : riderWei)} ${currency}</span></div>
-              <div class="split-row protocol"><span>🔗 协议费</span><span class="value">${ethers.formatEther(protocolWei)} ${currency}</span></div>
+              <div class="split-row merchant"><span>商家</span><span class="value">${ethers.formatEther(merchantAmount)} ${currency}</span></div>
+              <div class="split-row rider"><span>骑手配送收入</span><span class="value">${ethers.formatEther(riderAmount)} ${currency}</span></div>
+              <div class="split-row"><span>顾客退款</span><span class="value">${ethers.formatEther(customerRefund)} ${currency}</span></div>
+              <div class="split-row protocol"><span>协议费</span><span class="value">${ethers.formatEther(protocolAmount)} ${currency}</span></div>
               <div class="split-row total" style="border-top:1px solid #333;padding-top:6px;margin-top:4px;">
                 <span>合计</span><span class="value">${amountEth} ${currency}</span>
               </div>
@@ -461,6 +453,7 @@
         currentDisplayOrderId = orderId;
         try {
           const [order, now] = await Promise.all([contract.getOrder(orderId), orderUI.chainTime(contract)]);
+          const settlement = [4n, 5n].includes(order.status) ? await contract.settlements(orderId) : null;
           if (request !== detailRequest) return;
           if (!order || order.customer.toLowerCase() !== currentAccount) {
             currentOrderCard.classList.add('hidden');
@@ -468,7 +461,7 @@
             return;
           }
           currentOrderCard.classList.remove('hidden');
-          currentOrderInfo.innerHTML = renderSingleOrder(order, now);
+          currentOrderInfo.innerHTML = renderSingleOrder(order, now, settlement);
         } catch (e) {
           if (request !== detailRequest) return;
           currentOrderCard.classList.add('hidden');

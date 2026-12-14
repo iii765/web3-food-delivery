@@ -15,6 +15,7 @@ contract OrderContract {
     // ============ 状态变量 ============
 
     address public owner;              // 协议管理员
+    uint256 public constant disputeGracePeriod = 72 hours;
     uint256 public constant RECEIPT_WINDOW = 24 hours;
     uint256 public deliveryTimeout;
     uint256 public orderCount;         // 总订单数
@@ -48,8 +49,20 @@ contract OrderContract {
         OrderStatus status;
         uint256 deliveryDeadline; // 下单时锁定，不受后续改参数影响
         uint256 deliveredAt;
+        uint256 disputedAt;
+        string disputeReason;
         string metadata;        // 订单详情IPFS hash / JSON string
     }
+
+    struct Settlement {
+        uint256 merchantAmount;
+        uint256 riderAmount;
+        uint256 protocolAmount;
+        uint256 customerRefund;
+    }
+
+    mapping(uint256 => Settlement) public settlements;
+    mapping(uint256 => mapping(address => string)) public evidence;
 
     // ============ 映射 ============
 
@@ -66,6 +79,8 @@ contract OrderContract {
     event DeliveryTimeoutUpdated(uint256 timeout);
     event OrderTimedOut(uint256 indexed orderId, address indexed triggeredBy);
     event OrderCancelled(uint256 indexed orderId);
+    event EvidenceSubmitted(uint256 indexed orderId, address indexed participant, string referenceText);
+    event DisputeResolved(uint256 indexed orderId, uint256 refundBps, uint256 customerRefund, bool expired);
     event OrderDisputed(uint256 indexed orderId, string reason);
 
     // ============ 修饰器 ============
@@ -144,6 +159,8 @@ contract OrderContract {
             deliveryDeadline: block.timestamp + deliveryTimeout,
             status: OrderStatus.Pending,
             deliveredAt: 0,
+            disputedAt: 0,
+            disputeReason: "",
             metadata: _metadata
         });
 
@@ -209,7 +226,7 @@ contract OrderContract {
     {
         Order storage order = orders[_orderId];
         order.status = OrderStatus.Completed;
-        _settleOrder(_orderId, order);
+        _settleOrder(order, 0);
     }
 
     /// @notice 送达后留满 24 小时申诉期，任何人都可代为触发原有分账。
@@ -217,7 +234,7 @@ contract OrderContract {
         Order storage order = orders[orderId];
         require(block.timestamp > order.deliveredAt + RECEIPT_WINDOW, "Receipt window open");
         order.status = OrderStatus.Completed;
-        _settleOrder(orderId, order);
+        _settleOrder(order, 0);
     }
 
     /**
@@ -242,11 +259,10 @@ contract OrderContract {
 
     function _cancelAndRefund(Order storage order) internal {
         order.status = OrderStatus.Cancelled;
+        settlements[order.id].customerRefund = order.amount;
         emit OrderCancelled(order.id);
 
-        // 全额退款
-        (bool success, ) = order.customer.call{value: order.amount}("");
-        require(success, "Refund failed");
+        _pay(order.customer, order.amount);
     }
 
     /**
@@ -274,65 +290,81 @@ contract OrderContract {
         } else {
             require(block.timestamp <= order.deliveryDeadline, "Delivery expired");
         }
+        require(bytes(_reason).length != 0, "Missing reason");
+        order.disputedAt = block.timestamp;
+        order.disputeReason = _reason;
         order.status = OrderStatus.Disputed;
         emit OrderDisputed(_orderId, _reason);
     }
 
-    // ============ 管理函数 ============
-
-    /**
-     * @notice 管理员裁决争议
-     * @param _refundToCustomer true=退款给用户，false=强制完成分账
-     */
-    function resolveDispute(uint256 _orderId, bool _refundToCustomer)
-        external
-        onlyOwner
-        inStatus(_orderId, OrderStatus.Disputed)
+    /// @notice 仅提交非敏感凭据引用，旧版本可从事件追溯。
+    function submitEvidence(uint256 orderId, string calldata referenceText)
+        external inStatus(orderId, OrderStatus.Disputed)
     {
-        Order storage order = orders[_orderId];
-
-        if (_refundToCustomer) {
-            _cancelAndRefund(order);
-        } else {
-            // 强制完成分账
-            order.status = OrderStatus.Completed;
-            _settleOrder(_orderId, order);
-        }
+        Order storage order = orders[orderId];
+        require(msg.sender == order.customer || msg.sender == order.merchant || msg.sender == order.rider,
+            "Not a participant");
+        require(block.timestamp <= order.disputedAt + disputeGracePeriod, "Dispute expired");
+        require(bytes(referenceText).length != 0, "Missing evidence");
+        evidence[orderId][msg.sender] = referenceText;
+        emit EvidenceSubmitted(orderId, msg.sender, referenceText);
     }
 
-    /**
-     * @dev 统一结算逻辑，避免正常确认和争议裁决的资金分配规则不一致。
-     * 餐费：商家 90%、协议 10%；配送费：骑手 90%、协议 10%。
-     * 无骑手的裁决结算中，配送费原路退款给顾客，避免商家获得未履行的配送服务费。
-     */
-    function _settleOrder(uint256 _orderId, Order storage order) internal {
-        uint256 merchantAmount = (order.foodAmount * MERCHANT_SHARE) / 100;
-        uint256 riderAmount = 0;
-        uint256 customerRefund = 0;
-
-        if (order.rider != address(0)) {
-            riderAmount = (order.deliveryFee * RIDER_SHARE) / 100;
+    function resolveDispute(uint256 orderId, uint256 refundBps)
+        external onlyOwner inStatus(orderId, OrderStatus.Disputed)
+    {
+        Order storage order = orders[orderId];
+        require(block.timestamp <= order.disputedAt + disputeGracePeriod, "Dispute expired");
+        require(refundBps <= 10000, "Invalid refund bps");
+        if (refundBps == 10000) {
+            _cancelAndRefund(order);
         } else {
-            customerRefund = order.deliveryFee;
+            order.status = OrderStatus.Completed;
+            _settleOrder(order, refundBps);
+        }
+        emit DisputeResolved(orderId, refundBps, settlements[orderId].customerRefund, false);
+    }
+
+    function claimStaleDispute(uint256 orderId)
+        external onlyCustomer(orderId) inStatus(orderId, OrderStatus.Disputed)
+    {
+        Order storage order = orders[orderId];
+        require(block.timestamp > order.disputedAt + disputeGracePeriod, "Dispute still open");
+        _cancelAndRefund(order);
+        emit DisputeResolved(orderId, 10000, order.amount, true);
+    }
+
+    // 先拆商和余数，避免在乘比例时放大完整本金。
+    function _portion(uint256 value, uint256 bps) internal pure returns (uint256) {
+        return (value / 10000) * bps + (value % 10000) * bps / 10000;
+    }
+
+    function _settleOrder(Order storage order, uint256 refundBps) internal {
+        uint256 refund = _portion(order.amount, refundBps);
+        uint256 foodRefund = _portion(order.foodAmount, refundBps);
+        // 总退款只取整一次。餐费退款向下取整，剩下的退款从配送费扣。
+        uint256 deliveryLeft = order.deliveryFee - (refund - foodRefund);
+        uint256 merchantAmount = _portion(order.foodAmount - foodRefund, MERCHANT_SHARE * 100);
+        uint256 riderAmount;
+        if (order.rider == address(0)) {
+            refund += deliveryLeft;
+        } else {
+            riderAmount = _portion(deliveryLeft, RIDER_SHARE * 100);
         }
 
-        uint256 protocolAmount = order.amount - merchantAmount - riderAmount - customerRefund;
+        uint256 protocolAmount = order.amount - refund - merchantAmount - riderAmount;
+        settlements[order.id] = Settlement(merchantAmount, riderAmount, protocolAmount, refund);
         protocolFees += protocolAmount;
+        emit OrderCompleted(order.id, merchantAmount, riderAmount, protocolAmount);
+        _pay(order.merchant, merchantAmount);
+        _pay(order.rider, riderAmount);
+        _pay(order.customer, refund);
+    }
 
-        (bool mSuccess, ) = order.merchant.call{value: merchantAmount}("");
-        require(mSuccess, "Merchant payment failed");
-
-        if (riderAmount > 0) {
-            (bool rSuccess, ) = order.rider.call{value: riderAmount}("");
-            require(rSuccess, "Rider payment failed");
-        }
-
-        if (customerRefund > 0) {
-            (bool cSuccess, ) = order.customer.call{value: customerRefund}("");
-            require(cSuccess, "Delivery fee refund failed");
-        }
-
-        emit OrderCompleted(_orderId, merchantAmount, riderAmount, protocolAmount);
+    function _pay(address recipient, uint256 amount) internal {
+        if (amount == 0) return;
+        (bool success, ) = recipient.call{value: amount}("");
+        require(success, "Payment failed");
     }
 
     /**

@@ -353,6 +353,7 @@
               const ts = new Date(Number(o.timestamp) * 1000);
               return `<div class="order-item">
                 <div class="order-item-header"><span class="order-id">#${o.id.toString()}</span><span class="status-badge status-${STATUS_NAMES[status]}">${labels[status]}</span></div>
+                ${orderUI.actions(o, now, 'merchant')}
                 <div class="order-meta">用户: ${shortAddr(o.customer)} · 总额: ${ethers.formatEther(o.amount)} ${currency} (餐费 ${ethers.formatEther(o.foodAmount)} + 配送 ${ethers.formatEther(o.deliveryFee)})<br>骑手: ${o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '无骑手'}<br>备注: ${orderUI.note(o.metadata)}<br>下单: ${ts.toLocaleString('zh-CN')}</div>
               </div>`;
             }).join('');

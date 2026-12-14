@@ -125,7 +125,7 @@ describe("OrderContract - Web3外卖平台", function () {
       await contract.connect(customer).disputeOrder(orderId, "商家自配送，用户已收货");
 
       const foodProtocolFee = FOOD_AMOUNT - MERCHANT_AMOUNT;
-      await expect(contract.connect(owner).resolveDispute(orderId, false))
+      await expect(contract.connect(owner).resolveDispute(orderId, 0))
         .to.emit(contract, "OrderCompleted")
         .withArgs(orderId, MERCHANT_AMOUNT, 0, foodProtocolFee);
 
@@ -160,7 +160,7 @@ describe("OrderContract - Web3外卖平台", function () {
       await createOrder();
       await contract.connect(merchant).acceptOrder(1);
       await contract.connect(customer).disputeOrder(1, "理由");
-      await contract.connect(owner).resolveDispute(1, true);
+      await contract.connect(owner).resolveDispute(1, 10000);
       expect((await contract.getOrder(1)).status).to.equal(5);
     });
   });
@@ -285,6 +285,70 @@ describe("OrderContract - Web3外卖平台", function () {
         .to.emit(contract, "OrderCompleted").withArgs(1, MERCHANT_AMOUNT, RIDER_AMOUNT, PROTOCOL_AMOUNT);
       await expect(contract.settleUnconfirmed(1)).to.be.revertedWith("Invalid order status");
       expect(await contract.protocolFees()).to.equal(PROTOCOL_AMOUNT);
+    });
+  });
+
+  describe("T3 仲裁", () => {
+    async function dispute(withRider = true, food = 101n, delivery = 9n) {
+      await contract.connect(customer).createOrder(merchant.address, food, delivery, "test", { value: food + delivery });
+      await contract.connect(merchant).acceptOrder(1);
+      if (withRider) await contract.connect(rider).claimOrder(1);
+      await contract.connect(customer).disputeOrder(1, "wrong meal");
+      return Number((await contract.getOrder(1)).disputedAt) + 72 * 3600;
+    }
+
+    it("理由可读，三方能举证且不允许旁人举证和裁决", async () => {
+      await dispute();
+      expect((await contract.getOrder(1)).disputeReason).to.equal("wrong meal");
+      for (const signer of [customer, merchant, rider]) {
+        await expect(contract.connect(signer).submitEvidence(1, "digest"))
+          .to.emit(contract, "EvidenceSubmitted").withArgs(1, signer.address, "digest");
+        expect(await contract.evidence(1, signer.address)).to.equal("digest");
+      }
+      await expect(contract.connect(stranger).submitEvidence(1, "x")).to.be.revertedWith("Not a participant");
+      await expect(contract.connect(customer).submitEvidence(1, "")).to.be.revertedWith("Missing evidence");
+      await expect(contract.connect(stranger).resolveDispute(1, 0)).to.be.revertedWith("Only owner");
+      await expect(contract.resolveDispute(1, 10001)).to.be.revertedWith("Invalid refund bps");
+    });
+
+    for (const [bps, hasRider, expected] of [
+      [0, true, [90n, 8n, 12n, 0n]],
+      [3000, true, [63n, 5n, 9n, 33n]],
+      [9999, true, [0n, 0n, 1n, 109n]],
+      [10000, true, [0n, 0n, 0n, 110n]],
+      [3000, false, [63n, 0n, 8n, 39n]],
+    ]) {
+      it(`${bps} bps，${hasRider ? "有" : "无"}骑手，分账加退款精确守恒`, async () => {
+        await dispute(hasRider);
+        const [m, r, fee, refund] = expected;
+        const tx = await contract.resolveDispute(1, bps);
+        await expect(tx).to.emit(contract, "DisputeResolved").withArgs(1, bps, refund, false);
+        await expect(tx).to.changeEtherBalances([customer, merchant, rider], [refund, m, r]);
+        expect([...(await contract.settlements(1))]).to.deep.equal(expected);
+        expect(m + r + fee + refund).to.equal(110n);
+        expect(await contract.protocolFees()).to.equal(fee);
+        expect(await ethers.provider.getBalance(await contract.getAddress())).to.equal(fee);
+        await expect(contract.resolveDispute(1, bps)).to.be.revertedWith("Invalid order status");
+      });
+    }
+
+    it("72 小时截止当秒允许裁决", async () => {
+      const end = await dispute();
+      await ethers.provider.send("evm_setNextBlockTimestamp", [end]);
+      await contract.resolveDispute(1, 0);
+      expect((await contract.getOrder(1)).status).to.equal(4);
+    });
+
+    it("仲裁超期仅顾客能取回全额，禁止迟到的裁决、举证和重复退款", async () => {
+      const end = await dispute();
+      await ethers.provider.send("evm_setNextBlockTimestamp", [end]);
+      await expect(contract.connect(customer).claimStaleDispute(1)).to.be.revertedWith("Dispute still open");
+      await expect(contract.resolveDispute(1, 0)).to.be.revertedWith("Dispute expired");
+      await expect(contract.connect(merchant).submitEvidence(1, "late")).to.be.revertedWith("Dispute expired");
+      await expect(contract.connect(stranger).claimStaleDispute(1)).to.be.revertedWith("Only customer");
+      await expect(contract.connect(customer).claimStaleDispute(1)).to.changeEtherBalance(customer, 110n);
+      await expect(contract.connect(customer).claimStaleDispute(1)).to.be.revertedWith("Invalid order status");
+      expect(await ethers.provider.getBalance(await contract.getAddress())).to.equal(0);
     });
   });
 

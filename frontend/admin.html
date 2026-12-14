@@ -296,6 +296,18 @@
   <div class="status-grid" id="statusGrid"></div>
 </div>
 
+<dialog id="ruling" style="max-width:min(90vw,520px);background:#20232e;color:white;border:1px solid #626678;border-radius:12px;padding:24px">
+  <h2 id="rulingTitle"></h2>
+  <p id="rulingDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6"></p>
+  <form id="rulingForm">
+    <label>顾客退款比例（基点，10000 为全退）<br>
+      <input id="refundBps" type="number" min="0" max="10000" step="1" required placeholder="例如 3000 表示 30%" style="padding:9px;width:100%;margin:12px 0">
+    </label>
+    <button type="submit" class="refresh-btn">连接管理员钱包并裁决</button>
+    <button type="button" class="refresh-btn" onclick="this.closest('dialog').close()">关闭</button>
+  </form>
+</dialog>
+
 <!-- Orders Table -->
 <div class="orders-section">
   <h2>📋 全部订单</h2>
@@ -516,11 +528,61 @@ function renderOrdersTable() {
       <td>${foodAmt} ${suffix}</td>
       <td>${delAmt} ${suffix}</td>
       <td>${ethers.formatEther(o.amount)} ${suffix}</td>
-      <td><span class="status-badge ${colorClass}">${statusLabel}</span></td>
+      <td><span class="status-badge ${colorClass}">${statusLabel}</span>
+        ${o.status === 6 ? `<button class="refresh-btn" onclick="openRuling('${o.id}')">查看争议</button>` : ''}</td>
       <td>${time}</td>
     </tr>`;
   }).join('');
 }
+
+const ruling = document.getElementById('ruling');
+const rulingForm = document.getElementById('rulingForm');
+let ownerSession;
+
+async function openRuling(id) {
+  try {
+    const order = await contract.getOrder(id);
+    if (order.status !== 6n) return alert('订单状态已变化，请刷新列表');
+    const participants = [['顾客', order.customer], ['商家', order.merchant], ['骑手', order.rider]];
+    const proof = await Promise.all(participants.filter(([, addr]) => addr !== ethers.ZeroAddress)
+      .map(async ([name, addr]) => name + ' · ' + (await contract.evidence(id, addr) || '未提交')));
+    const until = order.disputedAt + 259200n;
+    const expired = await orderUI.chainTime(contract) > until;
+    document.getElementById('rulingTitle').textContent = '订单 #' + id + ' · 争议裁决';
+    document.getElementById('rulingDetails').textContent = [
+      '总额 ' + ethers.formatEther(order.amount) + suffix,
+      '原因 · ' + order.disputeReason, ...proof,
+      '裁决截止 ' + new Date(Number(until) * 1000).toLocaleString('zh-CN'),
+      order.rider === ethers.ZeroAddress ? '无骑手，未分配的配送费也会退给顾客。' : '',
+      expired ? '已过期，仅顾客可取回全款。' : '',
+    ].filter(Boolean).join('\n');
+    rulingForm.reset();
+    rulingForm.dataset.order = id;
+    rulingForm.querySelector('[type=submit]').disabled = expired;
+    ruling.showModal();
+  } catch (error) { alert(error.shortMessage || error.message); }
+}
+
+rulingForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const id = rulingForm.dataset.order;
+  const bps = document.getElementById('refundBps').valueAsNumber;
+  if (!Number.isInteger(bps) || bps < 0 || bps > 10000) return;
+  if (!confirm(`确认裁决订单 #${id}，退款比例 ${bps / 100}%？`)) return;
+  const submit = rulingForm.querySelector('[type=submit]');
+  submit.disabled = true;
+  try {
+    ownerSession ??= await orderUI.connect(window.ORDER_ABI);
+    if ((await contract.owner()).toLowerCase() !== ownerSession.account) {
+      throw new Error('当前钱包不是合约管理员，请切换账户');
+    }
+    const tx = await ownerSession.contract.resolveDispute(id, bps);
+    await tx.wait();
+    ruling.close();
+    await refreshAll();
+  } catch (error) { alert(error.shortMessage || error.message); }
+  finally { submit.disabled = false; }
+});
 
 // --- Refresh All ---
 async function refreshAll() {

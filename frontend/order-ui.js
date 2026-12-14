@@ -20,7 +20,8 @@ const orderUI = (() => {
   async function checkContract(contract) {
     try {
       const [merchant, rider] = await Promise.all([contract.MERCHANT_SHARE(), contract.RIDER_SHARE()]);
-      if (merchant === 90n && rider === 90n && await contract.RECEIPT_WINDOW() === 86400n) return;
+      if (merchant === 90n && rider === 90n && await contract.RECEIPT_WINDOW() === 86400n &&
+          await contract.disputeGracePeriod() === 259200n) return;
     } catch (error) {
       if (!["BAD_DATA", "CALL_EXCEPTION"].includes(error.code)) throw error;
     }
@@ -79,6 +80,12 @@ const orderUI = (() => {
     const button = (method, label) =>
       `<button class="btn btn-sm btn-outline" data-action="${method}" data-order="${order.id}">${label}</button>`;
     const date = timestamp => new Date(Number(timestamp) * 1000).toLocaleString('zh-CN');
+    if (status === 6) {
+      const until = order.disputedAt + 72n * 3600n;
+      const info = `<div class="order-meta">争议原因 · ${note(order.disputeReason)}<br>裁决截止 ${date(until)}</div>`;
+      if (now <= until) return info + button('submitEvidence', '提交证据引用');
+      return info + (role === 'customer' ? button('claimStaleDispute', '仲裁超时退款') : '已过仲裁期，等待顾客退款');
+    }
     if (status > 3) return '';
     const delivered = status === 3;
     const deadline = delivered ? order.deliveredAt + 86400n : order.deliveryDeadline;
@@ -87,6 +94,7 @@ const orderUI = (() => {
     if (now > deadline && status > 0) {
       html += delivered ? button('settleUnconfirmed', '期满结算') : button('claimTimeoutRefund', '超时退款给顾客');
     }
+    if (status > 0 && now <= deadline) html += button('disputeOrder', '发起争议');
     return html;
   }
 
@@ -95,10 +103,17 @@ const orderUI = (() => {
       const button = event.target.closest('button[data-action]');
       if (!button) return;
       const { action, order } = button.dataset;
-      if (!['settleUnconfirmed', 'claimTimeoutRefund'].includes(action)) return;
+      if (!['settleUnconfirmed', 'claimTimeoutRefund', 'claimStaleDispute', 'disputeOrder', 'submitEvidence'].includes(action)) return;
       button.disabled = true;
       try {
-        const tx = await contract[action](order);
+        const args = [order];
+        if (action === 'disputeOrder' || action === 'submitEvidence') {
+          const label = action === 'disputeOrder' ? '争议原因' : '证据摘要或引用';
+          const value = prompt(`订单 #${order} · ${label}（公开上链，勿填个人信息）`)?.trim();
+          if (!value) return;
+          args.push(value);
+        }
+        const tx = await contract[action](...args);
         await tx.wait();
         await refresh();
       } catch (error) {

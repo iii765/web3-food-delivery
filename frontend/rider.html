@@ -262,7 +262,7 @@
               if (status === 2 && order.rider.toLowerCase() === currentAccount) {
                 delivering.push(order);
               }
-              if ((status === 3 || status === 4) && order.rider.toLowerCase() === currentAccount) {
+              if ((status >= 3 && status <= 6) && order.rider.toLowerCase() === currentAccount) {
                 history.push(order);
               }
             } catch(_) {}
@@ -323,6 +323,8 @@
             deliveringContainer.innerHTML = html;
           }
 
+          const paid = new Map(await Promise.all(history.filter(o => o.status === 4n)
+            .map(async o => [o.id, (await contract.settlements(o.id)).riderAmount])));
           history.sort((a, b) => Number(b.id) - Number(a.id));
           historyCount.textContent = `(${history.length})`;
           if (history.length === 0) {
@@ -330,10 +332,10 @@
           } else {
             historyContainer.innerHTML = history.map(o => {
               const status = Number(o.status);
-              const statusText = status === 4 ? '已完成' : '已送达，待用户确认';
+              const statusText = {3: '待确认', 4: '已完成', 5: '已取消', 6: '争议中'}[status];
               const ts = new Date(Number(o.timestamp) * 1000);
               const valueEth = ethers.formatEther(o.amount);
-              const rewardWei = BigInt(o.deliveryFee) * RIDER_EARN_PCT / 100n;
+              const rewardWei = paid.get(o.id) ?? 0n;
               return `<div class="order-item">
                 <div class="order-item-header">
                   <span class="order-id">#${o.id.toString()}</span>
@@ -341,7 +343,7 @@
                 </div>
                 <div class="order-meta">商家: ${shortAddr(o.merchant)}<br>用户: ${shortAddr(o.customer)}<br>总额: ${valueEth} ${currency} · 备注: ${orderUI.note(o.metadata)}<br>下单: ${ts.toLocaleString('zh-CN')}</div>
                 ${orderUI.actions(o, now, 'rider')}
-                <div class="order-reward">骑手收益: ${ethers.formatEther(rewardWei)} ${currency} (配送费的 90%)</div>
+                <div class="order-reward">已结配送收入: ${ethers.formatEther(rewardWei)} ${currency}</div>
               </div>`;
             }).join('');
           }
