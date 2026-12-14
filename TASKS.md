@@ -25,12 +25,16 @@
 
 ## T1 · 超时未送达 → 自动退款路径 【P0】
 
-**现状**
+**实施前**
 - `Order` 结构只有 `timestamp`（下单时间），没有 `acceptedAt` / `deliveredAt`
 - `confirmDelivery` 前状态可无限期停留在 `Accepted` / `Delivering`，资金永久锁在合约里
 - 没有任何用户可用的超时退款入口
 
-**目标**
+**本地实现与约定**
+
+下单时锁定期限，默认 7200 秒。仅超出截止时间才可退款。时间本身不会更新状态，因此用共享修饰器拦截过期操作，并禁止以过期争议替代退款。单笔退款归零仅适用于无其他资金。送达后保留 24 小时申诉期，超过期限且无争议时可代结算。
+
+**原目标**
 - 新增可配置超时时长：`uint256 public deliveryTimeout`（构造时传入默认值，例如 2 小时；提供 `setDeliveryTimeout`，`onlyOwner`）
 - 新增 `claimTimeoutRefund(uint256 _orderId)`：
   - 仅当状态为 `Accepted` 或 `Delivering`，且 `block.timestamp > order.timestamp + deliveryTimeout` 时可调
@@ -40,12 +44,12 @@
 - 超时后 `acceptOrder` / `claimOrder` / `confirmDelivery` 不应再成功（依靠状态机即可，勿加重复判断）
 
 **验收标准（必须有对应测试）**
-- [ ] 未超时调用 `claimTimeoutRefund` 必须 revert
-- [ ] 超时后任意地址调用，顾客收到全额退款，合约余额归零
-- [ ] 超时退款的订单不能再被 `confirmReceipt`
-- [ ] 事件 `OrderTimedOut` 参数正确
-- [ ] `setDeliveryTimeout` 非 owner 调用 revert
-- [ ] T0 的 23 项测试全部仍通过
+- [x] 未超时调用 `claimTimeoutRefund` 必须 revert
+- [x] 超时后任意地址调用，顾客收到全额退款，合约余额归零
+- [x] 超时退款的订单不能再被 `confirmReceipt`
+- [x] 事件 `OrderTimedOut` 参数正确
+- [x] `setDeliveryTimeout` 非 owner 调用 revert
+- [x] T0 的 23 项测试全部仍通过
 
 **涉及文件**：`contracts/OrderContract.sol`、`test/OrderContract.js`、`scripts/deploy-order.js`（如构造参数变化）、`frontend/customer.html`（可选：加一个「超时退款」按钮）
 
@@ -163,7 +167,7 @@
 | 任务 | 状态 | 分支 | 提交 | 测试 |
 | --- | --- | --- | --- | --- |
 | T0 工程基线 | 本地完成 | fix/t0-project-baseline | `bc5a31b`、`dc7fb36`、`94a848e` | 23 passing，四端本地联调通过 |
-| T1 超时退款 | 未开始 | — | — | — |
+| T1 超时退款 | 本地完成 | feat/t1-timeout-refund | 598cd6d | 32 passing |
 | T2 骑手质押 | 未开始 | — | — | — |
 | T3 争议结构化 | 未开始 | — | — | — |
 | T4 事件索引 | 未开始 | — | — | — |

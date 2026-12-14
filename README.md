@@ -122,3 +122,7 @@ npx hardhat run scripts/deploy-order.js --network monadTestnet
 ```
 
 不要提交 `.env` 或任何真实私钥。测试网部署地址需要有意识地更新到 `frontend/config.js` 的 `10143` 配置中。
+
+## 履约期限
+
+部署构造参数为配送时限（秒），脚本传入 7200。管理员的 `setDeliveryTimeout` 只影响后续订单。以链上时间为准，截止当秒仍可履约。待接单过期时由顾客取消，已接单或配送中的过期订单可由任何人调用 `claimTimeoutRefund`，订单款归原顾客。送达后顾客可确认收货，24 小时内可申诉。超过 24 小时且无争议，任何人可调用 `settleUnconfirmed` 按原比例分账。期限不会自行发送交易，业务页面按最新区块显示按钮。
