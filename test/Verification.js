@@ -1,7 +1,7 @@
 const { expect } = require("chai");
 const { ethers, artifacts } = require("hardhat");
 const { execFileSync } = require("node:child_process");
-const { verifyDeployment, verifySigners } = require("../scripts/verify-monad");
+const { verifyDeployment, verifySigners, cleanEnv } = require("../scripts/verify-monad");
 
 describe("T6 本地验证工具", function () {
   this.timeout(30000);
@@ -38,5 +38,14 @@ describe("T6 本地验证工具", function () {
     await expect(verifySigners([a, b, a])).to.be.rejectedWith("不同账户");
     const empty = ethers.Wallet.createRandom().connect(ethers.provider);
     await expect(verifySigners([a, b, empty])).to.be.rejectedWith("骑手余额不足");
+  });
+
+  it("cleanEnv 剥离首尾引号与空白并保留有效值", () => {
+    const hex = "0x" + "11".repeat(32);
+    expect(cleanEnv(`  "${hex}"  `)).to.equal(hex);
+    expect(cleanEnv(`'${hex}'`)).to.equal(hex);
+    expect(cleanEnv("  https://testnet-rpc.monad.xyz \t")).to.equal("https://testnet-rpc.monad.xyz");
+    expect(cleanEnv("")).to.equal("");
+    expect(cleanEnv(undefined)).to.equal("");
   });
 });

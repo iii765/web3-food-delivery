@@ -176,6 +176,52 @@
 
   .no-orders { text-align: center; padding: 40px 20px; color: #666; font-size: 14px; }
 
+  /* Owner panel & pager */
+  .owner-section {
+    background: #141414; border: 1px solid #1e1e1e; border-radius: 12px;
+    padding: 18px 20px; margin-bottom: 24px;
+  }
+  .owner-header {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; margin-bottom: 14px;
+  }
+  .owner-header h2 { font-size: 16px; color: #888; margin: 0; }
+  .owner-status { font-size: 13px; color: #888; font-family: 'SF Mono', monospace; }
+  .owner-meta {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px;
+  }
+  @media (max-width: 900px) { .owner-meta { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 500px) { .owner-meta { grid-template-columns: 1fr; } }
+  .owner-stat {
+    background: #1a1a1a; border: 1px solid #222; border-radius: 8px; padding: 10px 12px;
+  }
+  .owner-stat .k { font-size: 12px; color: #666; margin-bottom: 4px; }
+  .owner-stat .v { font-size: 14px; font-weight: 600; color: #e0e0e0; font-family: 'SF Mono', monospace; word-break: break-all; }
+  .owner-forms {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+  }
+  @media (max-width: 900px) { .owner-forms { grid-template-columns: 1fr; } }
+  .owner-form {
+    background: #1a1a1a; border: 1px solid #222; border-radius: 10px; padding: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .owner-form label { font-size: 12px; color: #888; }
+  .owner-form input {
+    background: #111; border: 1px solid #2c2c2c; border-radius: 6px;
+    color: #e0e0e0; padding: 8px 10px; font-size: 13px; font-family: 'SF Mono', monospace;
+  }
+  .owner-form .hint { font-size: 11px; color: #666; min-height: 16px; }
+  .pager-bar {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+    font-size: 13px; color: #888;
+  }
+  .pager-bar button {
+    background: #1e1e1e; color: #ccc; border: 1px solid #2e2e2e;
+    padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px;
+  }
+  .pager-bar button:hover:not(:disabled) { background: #2a2a2a; color: #fff; }
+  .pager-bar button:disabled { opacity: 0.4; cursor: not-allowed; }
+
   /* Event stream */
   .events-section { margin-bottom: 24px; }
   .events-section h2 { font-size: 16px; color: #888; margin-bottom: 14px; }
@@ -259,11 +305,11 @@
     <div class="value" id="protocolFees">--</div>
   </div>
   <div class="dash-card">
-    <div class="label">✅ 完成率</div>
+    <div class="label">✅ 完成率 <span id="statsSampleNote" style="font-size:11px;color:#666"></span></div>
     <div class="value" id="completionRate">--</div>
   </div>
   <div class="dash-card">
-    <div class="label">💵 总交易量</div>
+    <div class="label">💵 总交易量 <span id="volumeSampleNote" style="font-size:11px;color:#666"></span></div>
     <div class="value" id="totalVolume">--</div>
   </div>
 </div>
@@ -292,8 +338,45 @@
 
 <!-- Status Distribution -->
 <div class="status-section">
-  <h2>📈 订单状态分布</h2>
+  <h2>📈 订单状态分布 <span id="statusSampleNote" style="font-size:12px;color:#666"></span></h2>
   <div class="status-grid" id="statusGrid"></div>
+</div>
+
+<!-- Owner Management -->
+<div class="owner-section">
+  <div class="owner-header">
+    <h2>🔐 管理员操作面板</h2>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span class="owner-status" id="ownerWalletStatus">未连接管理员钱包</span>
+      <button type="button" class="refresh-btn" id="connectOwnerBtn">连接管理员钱包</button>
+    </div>
+  </div>
+  <div class="owner-meta">
+    <div class="owner-stat"><div class="k">合约 Owner</div><div class="v" id="ownerAddressDisplay">--</div></div>
+    <div class="owner-stat"><div class="k">配送超时 (deliveryTimeout)</div><div class="v" id="deliveryTimeoutDisplay">--</div></div>
+    <div class="owner-stat"><div class="k">骑手质押 (riderStake)</div><div class="v" id="riderStakeDisplay">--</div></div>
+    <div class="owner-stat"><div class="k">可提取协议费</div><div class="v" id="ownerProtocolFeesDisplay">--</div></div>
+  </div>
+  <div class="owner-forms">
+    <form class="owner-form" id="withdrawFeesForm">
+      <label for="withdrawToInput">提取协议费收款地址</label>
+      <input id="withdrawToInput" type="text" placeholder="0x..." required>
+      <div class="hint" id="withdrawHint">当前暂无可提取协议费</div>
+      <button type="submit" class="refresh-btn" id="withdrawFeesBtn" disabled>提取协议费</button>
+    </form>
+    <form class="owner-form" id="timeoutForm">
+      <label for="deliveryTimeoutInput">调整配送超时（秒）</label>
+      <input id="deliveryTimeoutInput" type="number" min="1" step="1" placeholder="例如 7200" required>
+      <div class="hint">仅对新订单生效，不追溯已有订单</div>
+      <button type="submit" class="refresh-btn" id="updateTimeoutBtn">更新配送时限</button>
+    </form>
+    <form class="owner-form" id="stakeForm">
+      <label for="riderStakeInput">调整骑手质押（<span id="stakeCurrencyUnit">ETH</span>）</label>
+      <input id="riderStakeInput" type="text" inputmode="decimal" placeholder="例如 0.01" required>
+      <div class="hint">仅对之后抢单生效，不追溯在途订单</div>
+      <button type="submit" class="refresh-btn" id="updateStakeBtn">更新骑手质押</button>
+    </form>
+  </div>
 </div>
 
 <dialog id="ruling" style="max-width:min(90vw,520px);background:#20232e;color:white;border:1px solid #626678;border-radius:12px;padding:24px">
@@ -311,6 +394,11 @@
 <!-- Orders Table -->
 <div class="orders-section">
   <h2>📋 全部订单</h2>
+  <div class="pager-bar" id="adminPager" hidden>
+    <button type="button" id="adminPrevBtn">上一页</button>
+    <span id="adminPageLabel">第 1 / 1 页</span>
+    <button type="button" id="adminNextBtn">下一页</button>
+  </div>
   <div class="table-wrap">
     <table>
       <thead>
@@ -358,16 +446,26 @@ const STATUS_ICONS = { Pending:'⏳', Accepted:'📋', Delivering:'🛵', Delive
 // --- State ---
 orderUI.bindNetworks();
 const networkCfg = orderUI.network;
-const provider = new ethers.JsonRpcProvider(networkCfg.rpc);
+const provider = new ethers.JsonRpcProvider(networkCfg.rpc, networkCfg.chainId, {
+  batchMaxCount: 1,
+  cacheTimeout: -1
+});
 const suffix = ' ' + networkCfg.currency;
+const PAGE_SIZE = 10;
+const STATS_LIMIT = 50;
 let contract;
 let ordersCache = [];
 const eventsCache = [];
 let isRefreshing = false;
+let currentPage = 0;
+let totalOrderCount = 0;
+let onChainOwner = null;
+let currentProtocolFees = 0n;
 
 document.getElementById('networkName').textContent = networkCfg.name + ' (' + networkCfg.chainId + ')';
 const addr = networkCfg.contractAddress;
 document.getElementById('contractAddr').textContent = addr.slice(0, 10) + '...' + addr.slice(-6);
+document.getElementById('stakeCurrencyUnit').textContent = networkCfg.currency;
 
 // --- Connect ---
 async function connect() {
@@ -403,45 +501,116 @@ async function updateBlockNumber() {
   } catch (e) {}
 }
 
-// --- Fetch all orders ---
+// --- Fetch orders with pagination and rate-limit-safe stats ---
+async function fetchOrderRange(startId, endId, blockTag) {
+  const results = [];
+  for (let hi = startId; hi >= endId; hi -= PAGE_SIZE) {
+    const lo = Math.max(endId, hi - PAGE_SIZE + 1);
+    const batch = [];
+    for (let id = hi; id >= lo; id--) {
+      batch.push(contract.getOrder(id, { blockTag }));
+    }
+    results.push(...await Promise.all(batch));
+  }
+  return results;
+}
+
+function mapOrder(o) {
+  return {
+    id: Number(o.id),
+    customer: o.customer,
+    merchant: o.merchant,
+    rider: o.rider,
+    foodAmount: o.foodAmount,
+    deliveryFee: o.deliveryFee,
+    amount: o.amount,
+    timestamp: Number(o.timestamp),
+    status: Number(o.status),
+    metadata: o.metadata
+  };
+}
+
+function updateAdminPager(countNum) {
+  const pager = document.getElementById('adminPager');
+  const prevBtn = document.getElementById('adminPrevBtn');
+  const nextBtn = document.getElementById('adminNextBtn');
+  const label = document.getElementById('adminPageLabel');
+  const totalPages = Math.max(1, Math.ceil(countNum / PAGE_SIZE));
+  currentPage = Math.min(currentPage, totalPages - 1);
+  pager.hidden = totalPages <= 1;
+  label.textContent = `第 ${currentPage + 1} / ${totalPages} 页（共 ${countNum} 笔）`;
+  prevBtn.disabled = currentPage === 0;
+  nextBtn.disabled = currentPage + 1 >= totalPages;
+}
+
+function updateOwnerMeta(ownerAddr, timeoutSec, stakeWei, feesWei) {
+  onChainOwner = ownerAddr;
+  currentProtocolFees = feesWei;
+  document.getElementById('ownerAddressDisplay').textContent = ownerAddr.slice(0, 8) + '...' + ownerAddr.slice(-6);
+  document.getElementById('ownerAddressDisplay').title = ownerAddr;
+  const hours = (Number(timeoutSec) / 3600).toFixed(2).replace(/\.00$/, '');
+  document.getElementById('deliveryTimeoutDisplay').textContent = `${timeoutSec.toString()} 秒 (${hours} 小时)`;
+  document.getElementById('riderStakeDisplay').textContent = ethers.formatEther(stakeWei) + suffix;
+  document.getElementById('ownerProtocolFeesDisplay').textContent = ethers.formatEther(feesWei) + suffix;
+  const withdrawBtn = document.getElementById('withdrawFeesBtn');
+  const withdrawHint = document.getElementById('withdrawHint');
+  withdrawBtn.disabled = feesWei === 0n;
+  withdrawHint.textContent = feesWei === 0n
+    ? '当前暂无可提取协议费'
+    : `可提取 ${ethers.formatEther(feesWei)}${suffix}`;
+}
+
 async function fetchAllOrders() {
   try {
-    const [count, fees] = await Promise.all([contract.orderCount(), contract.protocolFees()]);
+    const block = await provider.getBlock('latest');
+    const blockTag = block.number;
+    const opts = { blockTag };
+    const [count, fees, ownerAddr, timeoutSec, stakeWei] = await Promise.all([
+      contract.orderCount(opts),
+      contract.protocolFees(opts),
+      contract.owner(opts),
+      contract.deliveryTimeout(opts),
+      contract.riderStake(opts),
+    ]);
+    updateOwnerMeta(ownerAddr, timeoutSec, stakeWei, fees);
     const countNum = Number(count);
+    totalOrderCount = countNum;
     document.getElementById('totalOrders').textContent = countNum;
+    updateAdminPager(countNum);
 
     if (countNum === 0) {
       ordersCache = [];
       renderOrdersTable();
-      updateDashboard(null, countNum, fees);
+      updateDashboard([], 0, fees);
       return [];
     }
 
-    const promises = [];
-    for (let i = 1; i <= countNum; i++) {
-      promises.push(contract.getOrder(i));
+    const pageStartId = countNum - currentPage * PAGE_SIZE;
+    const pageEndId = Math.max(1, pageStartId - PAGE_SIZE + 1);
+    const statsEndId = Math.max(1, countNum - STATS_LIMIT + 1);
+
+    const byId = new Map();
+    const recentRaw = await fetchOrderRange(countNum, statsEndId, blockTag);
+    for (const o of recentRaw) byId.set(Number(o.id), mapOrder(o));
+
+    if (pageEndId < statsEndId) {
+      const pageOnlyRaw = await fetchOrderRange(Math.min(pageStartId, statsEndId - 1), pageEndId, blockTag);
+      for (const o of pageOnlyRaw) byId.set(Number(o.id), mapOrder(o));
     }
-    const raw = await Promise.all(promises);
 
-    const orders = raw.map((o, idx) => ({
-      id: Number(o.id),
-      customer: o.customer,
-      merchant: o.merchant,
-      rider: o.rider,
-      foodAmount: o.foodAmount,
-      deliveryFee: o.deliveryFee,
-      amount: o.amount,
-      timestamp: Number(o.timestamp),
-      status: Number(o.status),
-      metadata: o.metadata
-    }));
+    const pageOrders = [];
+    for (let id = pageStartId; id >= pageEndId; id--) {
+      if (byId.has(id)) pageOrders.push(byId.get(id));
+    }
+    const statsOrders = [];
+    for (let id = countNum; id >= statsEndId; id--) {
+      if (byId.has(id)) statsOrders.push(byId.get(id));
+    }
 
-    // Sort desc by id
-    orders.sort((a, b) => b.id - a.id);
-    ordersCache = orders;
+    ordersCache = pageOrders;
     renderOrdersTable();
-    updateDashboard(orders, countNum, fees);
-    return orders;
+    updateDashboard(statsOrders, countNum, fees);
+    return pageOrders;
   } catch (e) {
     console.error('fetchAllOrders error', e);
     throw e;
@@ -451,6 +620,10 @@ async function fetchAllOrders() {
 // --- Update Dashboard ---
 function updateDashboard(orders, count, fees) {
   document.getElementById('protocolFees').textContent = ethers.formatEther(fees) + suffix;
+  const sampleNote = count > STATS_LIMIT ? `(近 ${STATS_LIMIT} 笔)` : '';
+  document.getElementById('statsSampleNote').textContent = sampleNote;
+  document.getElementById('volumeSampleNote').textContent = sampleNote;
+  document.getElementById('statusSampleNote').textContent = sampleNote;
 
   // Merchant / Rider share
   document.getElementById('merchantPct').textContent = '90%';
@@ -463,7 +636,7 @@ function updateDashboard(orders, count, fees) {
   // Completion rate & total volume
   if (orders && orders.length > 0) {
     const completed = orders.filter(o => o.status === 4).length;
-    const rate = (completed / count * 100).toFixed(1);
+    const rate = (completed / orders.length * 100).toFixed(1);
     document.getElementById('completionRate').textContent = rate + '%';
 
     const totalVol = orders.reduce((sum, o) => sum + o.amount, 0n);
@@ -474,7 +647,7 @@ function updateDashboard(orders, count, fees) {
   }
 
   // Status distribution
-  renderStatusDistribution(orders || [], count);
+  renderStatusDistribution(orders || [], orders ? orders.length : 0);
 }
 
 // --- Status Distribution ---
@@ -525,9 +698,9 @@ function renderOrdersTable() {
       <td title="${o.customer}">${o.customer.slice(0, 8)}...</td>
       <td title="${o.merchant}">${o.merchant.slice(0, 8)}...</td>
       <td title="${rider === '待抢单' ? '' : o.rider}" style="color:${rider === '待抢单' ? '#ff9800' : 'inherit'}">${rider}</td>
-      <td>${foodAmt} ${suffix}</td>
-      <td>${delAmt} ${suffix}</td>
-      <td>${ethers.formatEther(o.amount)} ${suffix}</td>
+      <td>${foodAmt}${suffix}</td>
+      <td>${delAmt}${suffix}</td>
+      <td>${ethers.formatEther(o.amount)}${suffix}</td>
       <td><span class="status-badge ${colorClass}">${statusLabel}</span>
         ${o.status === 6 ? `<button class="refresh-btn" onclick="openRuling('${o.id}')">查看争议</button>` : ''}</td>
       <td>${time}</td>
@@ -563,6 +736,119 @@ async function openRuling(id) {
   } catch (error) { alert(error.shortMessage || error.message); }
 }
 
+async function ensureOwnerSession() {
+  if (!contract) await connect();
+  if (!contract) throw new Error('请先确认节点连接正常');
+  if (!ownerSession) {
+    ownerSession = await orderUI.connect(window.ORDER_ABI);
+  }
+  const expectedOwner = (onChainOwner || await contract.owner()).toLowerCase();
+  if (expectedOwner !== ownerSession.account) {
+    ownerSession = null;
+    document.getElementById('ownerWalletStatus').textContent = '当前账户非 Owner，请切换后重试';
+    throw new Error('当前钱包不是合约管理员，请切换账户');
+  }
+  document.getElementById('ownerWalletStatus').textContent =
+    `已连接管理员: ${ownerSession.account.slice(0, 6)}...${ownerSession.account.slice(-4)}`;
+  const withdrawTo = document.getElementById('withdrawToInput');
+  if (!withdrawTo.value.trim()) withdrawTo.value = ethers.getAddress(ownerSession.account);
+  return ownerSession;
+}
+
+document.getElementById('connectOwnerBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('connectOwnerBtn');
+  btn.disabled = true;
+  try {
+    await ensureOwnerSession();
+  } catch (error) {
+    alert(error.shortMessage || error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('withdrawFeesForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = document.getElementById('withdrawFeesBtn');
+  const to = document.getElementById('withdrawToInput').value.trim();
+  if (!ethers.isAddress(to)) return alert('请输入有效的收款地址');
+  if (currentProtocolFees === 0n) return alert('当前没有可提取的协议费');
+  if (!confirm(`确认提取 ${ethers.formatEther(currentProtocolFees)}${suffix} 到 ${to}？`)) return;
+  btn.disabled = true;
+  try {
+    const session = await ensureOwnerSession();
+    const tx = await session.contract.withdrawFees(to);
+    await tx.wait();
+    await refreshAll();
+    alert(`协议费提取成功，交易：${tx.hash.slice(0, 10)}...`);
+  } catch (error) {
+    alert(error.shortMessage || error.message);
+  } finally {
+    btn.disabled = currentProtocolFees === 0n;
+  }
+});
+
+document.getElementById('timeoutForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = document.getElementById('updateTimeoutBtn');
+  const seconds = document.getElementById('deliveryTimeoutInput').valueAsNumber;
+  if (!Number.isInteger(seconds) || seconds <= 0) return alert('请输入大于 0 的整数秒数');
+  if (!confirm(`确认将新订单配送超时调整为 ${seconds} 秒？`)) return;
+  btn.disabled = true;
+  try {
+    const session = await ensureOwnerSession();
+    const tx = await session.contract.setDeliveryTimeout(seconds);
+    await tx.wait();
+    await refreshAll();
+    alert(`配送超时已更新，交易：${tx.hash.slice(0, 10)}...`);
+  } catch (error) {
+    alert(error.shortMessage || error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('stakeForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = document.getElementById('updateStakeBtn');
+  const raw = document.getElementById('riderStakeInput').value.trim();
+  let wei;
+  try {
+    wei = ethers.parseEther(raw);
+  } catch {
+    return alert('请输入有效的质押金额');
+  }
+  if (wei <= 0n) return alert('质押金额必须大于 0');
+  if (!confirm(`确认将骑手抢单质押调整为 ${raw}${suffix}？`)) return;
+  btn.disabled = true;
+  try {
+    const session = await ensureOwnerSession();
+    const tx = await session.contract.setRiderStake(wei);
+    await tx.wait();
+    await refreshAll();
+    alert(`骑手质押已更新，交易：${tx.hash.slice(0, 10)}...`);
+  } catch (error) {
+    alert(error.shortMessage || error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('adminPrevBtn').addEventListener('click', () => {
+  if (currentPage > 0) {
+    currentPage--;
+    refreshAll();
+  }
+});
+
+document.getElementById('adminNextBtn').addEventListener('click', () => {
+  const totalPages = Math.max(1, Math.ceil(totalOrderCount / PAGE_SIZE));
+  if (currentPage + 1 < totalPages) {
+    currentPage++;
+    refreshAll();
+  }
+});
+
 rulingForm.addEventListener('submit', async event => {
   event.preventDefault();
   const id = rulingForm.dataset.order;
@@ -572,11 +858,8 @@ rulingForm.addEventListener('submit', async event => {
   const submit = rulingForm.querySelector('[type=submit]');
   submit.disabled = true;
   try {
-    ownerSession ??= await orderUI.connect(window.ORDER_ABI);
-    if ((await contract.owner()).toLowerCase() !== ownerSession.account) {
-      throw new Error('当前钱包不是合约管理员，请切换账户');
-    }
-    const tx = await ownerSession.contract.resolveDispute(id, bps);
+    const session = await ensureOwnerSession();
+    const tx = await session.contract.resolveDispute(id, bps);
     await tx.wait();
     ruling.close();
     await refreshAll();
@@ -627,7 +910,7 @@ async function setupEventListener() {
       const time = new Date().toLocaleTimeString();
       const id = Number(orderId);
       const amt = ethers.formatEther(foodAmount + deliveryFee);
-      addEvent(`🆕 订单 #${id} 已创建`, `用户 ${customer.slice(0,8)}...  金额 ${amt} ${suffix}`, time);
+      addEvent(`🆕 订单 #${id} 已创建`, `用户 ${customer.slice(0,8)}...  金额 ${amt}${suffix}`, time);
 
       // Refresh data
       refreshAll();
@@ -637,7 +920,7 @@ async function setupEventListener() {
       const time = new Date().toLocaleTimeString();
       const id = Number(orderId);
       addEvent(`✅ 订单 #${id} 已完成`,
-        `商家 +${ethers.formatEther(merchantAmt)} | 骑手 +${ethers.formatEther(riderAmt)} | 协议 +${ethers.formatEther(protocolAmt)} ${suffix}`,
+        `商家 +${ethers.formatEther(merchantAmt)} | 骑手 +${ethers.formatEther(riderAmt)} | 协议 +${ethers.formatEther(protocolAmt)}${suffix}`,
         time);
 
       // Refresh data

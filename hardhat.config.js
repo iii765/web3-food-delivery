@@ -1,6 +1,14 @@
 require("@nomicfoundation/hardhat-toolbox");
 require("dotenv").config();
 
+function cleanEnv(value) {
+  return String(value ?? "").trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+}
+
+const monadRpcUrl = cleanEnv(process.env.MONAD_RPC_URL);
+const privateKey = cleanEnv(process.env.PRIVATE_KEY);
+const etherscanApiKey = cleanEnv(process.env.ETHERSCAN_API_KEY);
+
 /** @type import('hardhat/config').HardhatUserConfig */
 module.exports = {
   solidity: {
@@ -13,12 +21,12 @@ module.exports = {
       url: "http://127.0.0.1:8545",
     },
     monadTestnet: {
-      url: process.env.MONAD_RPC_URL || "https://testnet-rpc.monad.xyz",
+      url: monadRpcUrl || "https://testnet-rpc.monad.xyz",
       chainId: 10143,
-      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : [],
+      accounts: privateKey ? [privateKey] : [],
     },
   },
   etherscan: {
-    apiKey: process.env.ETHERSCAN_API_KEY || "",
+    apiKey: etherscanApiKey,
   },
 };

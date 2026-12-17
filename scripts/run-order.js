@@ -30,8 +30,23 @@ async function runOrder(contract, signers, food, delivery, stake, record) {
     provider.getBalance(rider.address, blockTag),
     contract.protocolFees({ blockTag }),
   ]);
-  const after = await balances(settled.blockNumber);
-  const before = await balances(settled.blockNumber - 1);
+  async function withRetry(fn, retries = 4, delayMs = 1500) {
+    let lastError;
+    for (let i = 0; i <= retries; i++) {
+      try {
+        return await fn();
+      } catch (error) {
+        lastError = error;
+        if (i === retries) break;
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      }
+    }
+    throw lastError;
+  }
+  const [after, before] = await withRetry(() => Promise.all([
+    balances(settled.blockNumber),
+    balances(settled.blockNumber - 1),
+  ]));
   const received = after.map((value, i) => value - before[i]);
   received[1] -= stake;
   const order = await contract.getOrder(id);

@@ -274,7 +274,9 @@
 
           availableCount.textContent = `(${available.length})`;
           if (available.length === 0) {
-            availableContainer.innerHTML = '<div class="empty-state">本页暂无可抢订单</div>';
+            availableContainer.innerHTML = candidates.length > 0
+              ? '<div class="empty-state">本页待抢单已过期或为您本人订单，可点击「下一页」查看更早订单</div>'
+              : '<div class="empty-state">本页暂无可抢订单</div>';
           } else {
             let html = '';
             available.forEach(o => {
@@ -331,7 +333,7 @@
           }
 
           const paid = new Map(await Promise.all(history.filter(o => o.status === 4n && assigned(o))
-            .map(async o => [o.id, (await contract.settlements(o.id)).riderAmount])));
+            .map(async o => [o.id, (await contract.settlements(o.id, { blockTag: block.number })).riderAmount])));
           history.sort((a, b) => Number(b.id) - Number(a.id));
           historyCount.textContent = `(${history.length})`;
           if (history.length === 0) {

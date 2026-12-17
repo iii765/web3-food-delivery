@@ -453,8 +453,11 @@
         detailLoading = true;
         currentDisplayOrderId = orderId;
         try {
-          const [order, now] = await Promise.all([contract.getOrder(orderId), orderUI.chainTime(contract)]);
-          const settlement = [4n, 5n].includes(order.status) ? await contract.settlements(orderId) : null;
+          const block = await contract.runner.provider.getBlock('latest');
+          const blockTag = block.number;
+          const now = BigInt(block.timestamp);
+          const order = await contract.getOrder(orderId, { blockTag });
+          const settlement = [4n, 5n].includes(order.status) ? await contract.settlements(orderId, { blockTag }) : null;
           if (request !== detailRequest) return;
           if (!order || order.customer.toLowerCase() !== currentAccount) {
             currentOrderCard.classList.add('hidden');
@@ -488,12 +491,14 @@
         historyLoading = true;
         previous.disabled = next.disabled = true;
         try {
-          const ids = await contract.getCustomerOrders(currentAccount);
+          const block = await contract.runner.provider.getBlock('latest');
+          const blockTag = block.number;
+          const ids = await contract.getCustomerOrders(currentAccount, { blockTag });
           if (request !== requestId) return;
           const pages = Math.ceil(ids.length / pageSize);
           page = Math.min(page, Math.max(0, pages - 1));
           const pageIds = orderUI.customerPage(ids, page, pageSize);
-          const myOrders = await Promise.all(pageIds.map(id => contract.getOrder(id)));
+          const myOrders = await Promise.all(pageIds.map(id => contract.getOrder(id, { blockTag })));
           if (request !== requestId) return;
           document.getElementById('historyPager').hidden = pages <= 1;
           document.getElementById('pageNumber').textContent = (page + 1) + ' / ' + pages;

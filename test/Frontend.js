@@ -74,4 +74,18 @@ describe("T0 前端", function () {
       await new Promise(resolve => server.close(resolve));
     }
   });
+
+  it("管理端具备管理员配置与分页容错，用户与骑手端锁定同块查询", () => {
+    const readPage = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
+    const adminHtml = readPage("admin.html");
+    for (const token of ["withdrawFees", "setDeliveryTimeout", "setRiderStake", "adminPager", "batchMaxCount: 1"]) {
+      expect(adminHtml).to.include(token);
+    }
+    expect(adminHtml).to.not.include(" ${suffix}");
+    for (const name of ["customer.html", "rider.html", "admin.html"]) {
+      const html = readPage(name);
+      expect(html).to.include("blockTag");
+      for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
+    }
+  });
 });

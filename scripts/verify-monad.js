@@ -15,6 +15,10 @@ function check(ok, message) {
   if (!ok) throw new CheckError(message);
 }
 
+function cleanEnv(value) {
+  return String(value ?? "").trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+}
+
 async function verifyDeployment(provider, chainId, address, hash, artifact) {
   const network = await provider.getNetwork();
   check(network.chainId === chainId, "网络 ID 不匹配");
@@ -68,11 +72,11 @@ async function run(mode) {
     }
   } else {
     require("dotenv").config({ quiet: true });
-    address = process.env.MONAD_ORDER_ADDRESS;
-    hash = process.env.MONAD_DEPLOY_TX;
+    address = cleanEnv(process.env.MONAD_ORDER_ADDRESS);
+    hash = cleanEnv(process.env.MONAD_DEPLOY_TX);
     check(ethers.isAddress(address) && ethers.isHexString(hash, 32), "缺少 MONAD_ORDER_ADDRESS 或 MONAD_DEPLOY_TX");
     check(ethers.getAddress(address) === ethers.getAddress(testnet.contractAddress), "请先核对前端配置的测试网地址");
-    provider = new ethers.JsonRpcProvider(process.env.MONAD_RPC_URL || testnet.rpc, 10143,
+    provider = new ethers.JsonRpcProvider(cleanEnv(process.env.MONAD_RPC_URL) || testnet.rpc, 10143,
       { batchMaxCount: 1, cacheTimeout: -1 });
   }
 
@@ -83,7 +87,7 @@ async function run(mode) {
     if (mode === "--check") return;
     if (!local) {
       signers = ["MONAD_CUSTOMER_KEY", "MONAD_MERCHANT_KEY", "MONAD_RIDER_KEY"].map(name => {
-        const key = process.env[name];
+        const key = cleanEnv(process.env[name]);
         check(ethers.isHexString(key, 32), name + " 缺失或格式不正确");
         return new ethers.Wallet(key, provider);
       });
@@ -108,7 +112,7 @@ async function run(mode) {
   }
 }
 
-module.exports = { run, verifyDeployment, verifySigners };
+module.exports = { run, verifyDeployment, verifySigners, cleanEnv };
 if (require.main === module) {
   run(process.argv[2]).catch(error => {
     console.error(error instanceof CheckError ? error.message :
