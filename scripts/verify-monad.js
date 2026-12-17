@@ -76,6 +76,32 @@ async function run(mode) {
     hash = cleanEnv(process.env.MONAD_DEPLOY_TX);
     check(ethers.isAddress(address) && ethers.isHexString(hash, 32), "缺少 MONAD_ORDER_ADDRESS 或 MONAD_DEPLOY_TX");
     check(ethers.getAddress(address) === ethers.getAddress(testnet.contractAddress), "请先核对前端配置的测试网地址");
+    if (process.env.HTTPS_PROXY || process.env.HTTP_PROXY) {
+      ethers.FetchRequest.registerGetUrl(async req => {
+        const headers = { "content-type": "application/json" };
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const resp = await fetch(req.url, {
+              method: req.method || "POST",
+              headers,
+              body: req.body ? Buffer.from(req.body) : undefined,
+            });
+            const respHeaders = {};
+            resp.headers.forEach((v, k) => { respHeaders[k.toLowerCase()] = v; });
+            return {
+              statusCode: resp.status,
+              statusMessage: resp.statusText,
+              headers: respHeaders,
+              body: new Uint8Array(await resp.arrayBuffer()),
+            };
+          } catch (error) {
+            const code = error?.cause?.code || error?.code;
+            if (attempt >= 3 || !["ECONNRESET", "UND_ERR_CONNECT_TIMEOUT"].includes(code)) throw error;
+            await new Promise(resolve => setTimeout(resolve, 800));
+          }
+        }
+      });
+    }
     provider = new ethers.JsonRpcProvider(cleanEnv(process.env.MONAD_RPC_URL) || testnet.rpc, 10143,
       { batchMaxCount: 1, cacheTimeout: -1 });
   }

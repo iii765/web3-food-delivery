@@ -157,8 +157,8 @@
 ## T6 · Monad 测试网真实链路验证 【P1】
 
 **现状**
-- [x] 已提供三钱包本地演练、只读部署预检和独立测试网签名命令。未部署或广播，以下公网验收框保留未勾选。
-- 现有 Monad 地址的运行字节码匹配旧版，见 [部署清单](DEPLOY-MONAD.md)。当前版本只通过本地验证。
+- [x] 已在 Monad Testnet（chainId 10143）部署新版 `OrderContract(7200)` 至 `0x21626a9980D22B389A93CC7367ad3CAf51F986c4` 并同步 `frontend/config.js`。
+- [x] 已通过 `npm run t6:check` 只读校验及 `npm run t6:send` 5 步三钱包真实订单全流程验证（实收与 `protocolFees` 均一致），公开交易记录见 [部署清单](DEPLOY-MONAD.md)。真实浏览器 MetaMask 手动点击验收可按需另行体验。
 
 **目标**
 - 用 `.env` 中的测试网私钥部署最新合约到 Monad Testnet（chainId 10143）
@@ -167,9 +167,9 @@
 - 更新 `frontend/config.js` 的 10143 `contractAddress`
 
 **验收标准**
-- [ ] `DEPLOY-MONAD.md` 有可点击的 explorer 链接且能打开
-- [ ] 链上 `protocolFees` 与链下计算一致
-- [ ] `.env` 中的私钥**没有**出现在任何提交里
+- [x] `DEPLOY-MONAD.md` 有可点击的 explorer 链接且能打开
+- [x] 链上 `protocolFees` 与链下计算一致
+- [x] `.env` 中的私钥**没有**出现在任何提交里
 
 **风险**：涉及真实（测试网）资产，先小额；测试网钱包不要放主网资产
 
@@ -185,4 +185,4 @@
 | T3 争议结构化 | 本地完成 | feat/t3-dispute-resolution | 5077b31 | 40 passing |
 | T4 事件索引 | 本地完成 | feat/t4-role-orders | 33a920e | 50 passing |
 | T5 文档统一 | 并入 T0 | fix/t0-project-baseline | `bc5a31b`、`94a848e` | 23 passing |
-| T6 Monad 验证 | 工具已演练，公网未执行 | feat/t6-monad-verification | c37785d | 53 passing |
+| T6 Monad 验证 | 测试网部署与 5 步真实订单验收已完成（浏览器 MetaMask 手动验收可另行体验） | feat/stage2-frontend-polish | `2d0c8ac`（另见本轮 T6 提交） | 55 passing + Monad 10143 实链 5 步到账核对通过 |

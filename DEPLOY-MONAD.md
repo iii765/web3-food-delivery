@@ -33,6 +33,31 @@
 6. `artifacts/t6/monad-*.md` 会逐步记录公开地址、交易哈希、区块、gas 和耗时。文件受 Git 忽略，清理构建目录前请另存公开证据。若失败或超时，先按最后一笔哈希查回执与订单状态，直接重跑会创建新订单。同一区块若有其他收款或结算，余额增量检查可能失败，应以每单记录与回执复核。
 7. 逐笔打开浏览器链接，核对部署和到账后再把公开证据摘录至本页，更新 TASKS.md。工具不会自动修改部署记录或勾选验收项。
 
+## T6 新版测试网验收记录（2026-12-17）
+
+- **源码基线提交**：`2d0c8ac`（分支 `feat/stage2-frontend-polish`）
+- **编译配置**：Solidity `0.8.24`，`viaIR: true`，优化器 `runs: 200`，构造参数 `7200`（2 小时配送时限）
+- **新合约地址**：[`0x21626a9980D22B389A93CC7367ad3CAf51F986c4`](https://testnet.monadexplorer.com/address/0x21626a9980D22B389A93CC7367ad3CAf51F986c4)（注：`testnet.monadexplorer.com` 当前 308 重定向至 `https://testnet.monadvision.com/`）
+- **前端同步**：已写入 `frontend/config.js` 的 `"10143".contractAddress`，并通过 `npm run t6:check` 只读校验（`部署核对通过 10143 0x21626a9980D22B389A93CC7367ad3CAf51F986c4`）
+
+### 交易明细（订单 #1，本金 0.001 MON = 餐费 0.0009 + 配送费 0.0001，质押 0.01 MON）
+
+| 步骤 | 交易哈希 | 区块 | Gas | 耗时 |
+|---|---|---:|---:|---:|
+| 部署合约 | [`0xae8f...383f`](https://testnet.monadexplorer.com/tx/0xae8f1e158f52047953aa443c915ad299f31ceee7ba1342d22f6bfdd19b2c383f) | 88962542 | 2784634 | 9605 ms |
+| [1/5] 创建订单 | [`0x172b...67cd`](https://testnet.monadexplorer.com/tx/0x172b559b8d868c72b5d6be645fe1222ff633406a40274ef469fb3ec9ec3667cd) | 88963176 | 346600 | 4587 ms |
+| [2/5] 商家接单 | [`0x7149...3938`](https://testnet.monadexplorer.com/tx/0x71494219b14c0c9e49c2d73b513ef971b4d547980439dd7898f0b7333acd3938) | 88963190 | 200010 | 4316 ms |
+| [3/5] 骑手质押抢单 | [`0x540a...4d0f`](https://testnet.monadexplorer.com/tx/0x540a944bafb6b4c3ff3c7bc126d467d17dfeb782095a34cbcdbc6dcc4ddd4d0f) | 88963204 | 190307 | 3114 ms |
+| [4/5] 确认送达 | [`0x75f2...6ecd`](https://testnet.monadexplorer.com/tx/0x75f28aa518dbaceb33c9be157d82035f3a59a2fbd84590a96cfe671297f06ecd) | 88963216 | 53018 | 3973 ms |
+| [5/5] 顾客确认收货 | [`0x82ee...532a`](https://testnet.monadexplorer.com/tx/0x82eeddf84326a1b51a2ae754f6ab7e6269890bcb60eb9c31821b1e2ea0a4532a) | 88963229 | 164850 | 3522 ms |
+
+### 链上实收核对结果
+
+- 商家实收：`810000000000000` wei（`0.00081 MON`，餐费 90%）
+- 骑手实收：`90000000000000` wei（`0.00009 MON`，配送费 90%）+ 退还质押 `10000000000000000` wei（`0.01 MON`）
+- 协议费增加：`100000000000000` wei（`0.0001 MON`）
+- 链上实查状态：`orderCount() == 1`、`order1.status == 4`、`order1.lockedStake == 0`、`protocolFees() == 100000000000000` wei（`0.0001 MON`），与链下计算完全一致。
+
 ## 1. 部署前准备
 
 - [ ] 准备一个**专用部署钱包**，不要用主钱包私钥
@@ -84,3 +109,4 @@ curl -s -X POST https://testnet-rpc.monad.xyz \
 | 日期 | 网络 | 合约地址 | commit | 备注 |
 | --- | --- | --- | --- | --- |
 | 部署日期未知 | Monad 10143 | 0xC2f42082b16b4c06a0020a9a4cCDf555EF8c59de | `5a5f5d2` 字节码匹配 | 旧版，部署提交未记录 |
+| 2026-12-17 | Monad 10143 | 0x21626a9980D22B389A93CC7367ad3CAf51F986c4 | `2d0c8ac` | T6 新版部署并完成 5 步真实订单核对（`protocolFees` = `0.0001 MON`） |

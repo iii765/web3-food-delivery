@@ -17,7 +17,7 @@ const foodConfig = {
       rpc: "https://testnet-rpc.monad.xyz",
       currency: "MON",
       explorer: "https://testnet.monadexplorer.com",
-      contractAddress: "0xC2f42082b16b4c06a0020a9a4cCDf555EF8c59de"
+      contractAddress: "0x21626a9980D22B389A93CC7367ad3CAf51F986c4"
     }
   }
 };
