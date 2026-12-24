@@ -63,6 +63,30 @@
 - **订单 `#3`**（`1份宫保鸡丁和1份米饭`，`0.6 MON` = 餐费 `0.5` + 配送费 `0.1`，骑手质押 `0.01 MON`）：通过真实 MetaMask 三账户在四端页面手动完成下单 → 商家接单 → 骑手质押抢单 → 确认送达 → 顾客确认收货。链上核对状态为 `Completed`、`lockedStake = 0`，分账精确落账（商家 `0.45 MON`、骑手 `0.09 MON` + 退押 `0.01 MON`、协议费 `0.06 MON`），累计 `protocolFees` 增至 `0.0601 MON`。
 - **管理端 Owner 面板实测**：通过真实 MetaMask 连接 Owner 账户执行 `withdrawFees` 提取全部 `0.0601 MON` 协议费。链上复核 `protocolFees() == 0`，合约剩余余额 `0.6 MON` 与待取消的订单 `#2` 托管资金精确一致。
 
+## v2 安全升级测试网验收记录（2026-12-25）
+
+- **源码基线提交**：`cc926d8`（分支 `feat/v2-contract-security`，新增 OpenZeppelin `ReentrancyGuard`、Pull 提现兜底 `pendingWithdrawals`/`withdraw`、过期 `Pending` 清理、顾客链上分页 `getCustomerOrdersPage`）
+- **新 v2 合约地址**：[`0x200aC08Dc70453fDEafC5f3c17b31B1E09783149`](https://testnet.monadexplorer.com/address/0x200aC08Dc70453fDEafC5f3c17b31B1E09783149)（注：`testnet.monadexplorer.com` 当前 308 重定向至 `https://testnet.monadvision.com/`）
+- **前端同步**：已写入 `frontend/config.js` 的 `"10143".contractAddress`，通过 `npm run t6:check` 只读校验（`部署核对通过 10143 0x200aC08Dc70453fDEafC5f3c17b31B1E09783149`）
+
+### 交易明细（订单 #1，本金 0.001 MON = 餐费 0.0009 + 配送费 0.0001，质押 0.01 MON）
+
+| 步骤 | 交易哈希 | 区块 | Gas | 耗时 |
+|---|---|---:|---:|---:|
+| 部署 v2 合约 | [`0x4d6d...f6f4`](https://testnet.monadexplorer.com/tx/0x4d6d16e0c3a07d4b1ef017d89e7ceec0ec6f96a54b269ea9bb86bf844c2af6f4) | 90993725 | 2992395 | 7037 ms |
+| [1/5] 创建订单 | [`0xbc5f...e969`](https://testnet.monadexplorer.com/tx/0xbc5f65fe037f918069b9d98ff301eef0e54f605865c7fbf09b39eea1fa4de969) | 90993874 | 346600 | 3213 ms |
+| [2/5] 商家接单 | [`0x1588...96ad`](https://testnet.monadexplorer.com/tx/0x1588760e20db366254a6fed74de658b7ffc33bb63fdc0ee04f7cc760592096ad) | 90993885 | 200045 | 3149 ms |
+| [3/5] 骑手质押抢单 | [`0xfe89...24d`](https://testnet.monadexplorer.com/tx/0xfe89cddf8a98e6520e84310cbee63540495d5c888bdfe8c2448a8fa78bfc024d) | 90993896 | 190307 | 4017 ms |
+| [4/5] 确认送达 | [`0x490d...59fe`](https://testnet.monadexplorer.com/tx/0x490d8a479f7e83da3925a970c8c4307fd6c5b7e45108ed68d5178151e01b59fe) | 90993909 | 53087 | 4475 ms |
+| [5/5] 顾客确认收货 | [`0x278c...634d`](https://testnet.monadexplorer.com/tx/0x278c603225ae2de21e7ecbb912b4475bbc60127515d135dd5da0fc119bbc634d) | 90993923 | 176234 | 3069 ms |
+
+### 链上实收与 v2 接口复核结果
+
+- 商家实收：`810000000000000` wei（`0.00081 MON`）
+- 骑手实收：`90000000000000` wei（`0.00009 MON`）+ 退还质押 `10000000000000000` wei（`0.01 MON`）
+- 协议费增加：`100000000000000` wei（`0.0001 MON`）
+- v2 新接口实查：`orderCount() == 1`、`protocolFees() == 100000000000000` wei、`pendingWithdrawals(ZeroAddress) == 0`、`getCustomerOrdersPage(customer, 0, 5) == [1]`，与预期完全一致。
+
 ## 1. 部署前准备
 
 - [ ] 准备一个**专用部署钱包**，不要用主钱包私钥
@@ -115,3 +139,4 @@ curl -s -X POST https://testnet-rpc.monad.xyz \
 | --- | --- | --- | --- | --- |
 | 部署日期未知 | Monad 10143 | 0xC2f42082b16b4c06a0020a9a4cCDf555EF8c59de | `5a5f5d2` 字节码匹配 | 旧版，部署提交未记录 |
 | 2026-12-17 | Monad 10143 | 0x21626a9980D22B389A93CC7367ad3CAf51F986c4 | `2d0c8ac` | T6 新版部署并完成 5 步真实订单核对（`protocolFees` = `0.0001 MON`） |
+| 2026-12-25 | Monad 10143 | 0x200aC08Dc70453fDEafC5f3c17b31B1E09783149 | `cc926d8` | v2 安全升级部署并完成 5 步实链与新接口核对（`protocolFees` = `0.0001 MON`） |
