@@ -104,4 +104,34 @@ describe("T0 前端", function () {
     expect(adminHtml).to.include("switchOwnerBtn");
     for (const [, source] of adminHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
   });
+
+  it("拒绝缺少待提现或顾客分页接口的 v1 合约，三端提供提现入口与顾客链上分页", async () => {
+    const v1Base = {
+      MERCHANT_SHARE: async () => 90n, RIDER_SHARE: async () => 90n,
+      RECEIPT_WINDOW: async () => 86400n, disputeGracePeriod: async () => 259200n,
+      riderStake: async () => 1n,
+      getAvailableOrders: async () => [],
+      pendingWithdrawals: async () => 0n,
+      getCustomerOrdersPage: async () => [],
+    };
+    const ui = loadUI(31337);
+    await expect(ui.checkContract({
+      ...v1Base,
+      pendingWithdrawals: async () => { throw Object.assign(new Error(), { code: "CALL_EXCEPTION" }); },
+    })).to.be.rejectedWith("没有兼容的分账合约");
+    await expect(ui.checkContract({
+      ...v1Base,
+      getCustomerOrdersPage: async () => { throw Object.assign(new Error(), { code: "CALL_EXCEPTION" }); },
+    })).to.be.rejectedWith("没有兼容的分账合约");
+
+    const readFile = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
+    const customerHtml = readFile("customer.html");
+    expect(customerHtml).to.include("getCustomerOrdersPage");
+    for (const name of ["customer.html", "merchant.html", "rider.html"]) {
+      const html = readFile(name);
+      expect(html).to.include("withdrawalBanner");
+      expect(html).to.include("syncWithdrawal");
+      for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
+    }
+  });
 });

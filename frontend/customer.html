@@ -238,6 +238,9 @@
       <button class="network-btn" data-chainid="10143">Monad Testnet</button>
     </div>
 
+    <!-- Pending Withdrawal Banner -->
+    <div class="card hidden" id="withdrawalBanner"></div>
+
     <!-- Create Order -->
     <div class="card">
       <div class="card-title" style="background-image:linear-gradient(90deg,#4CAF50,#4CAF50);">创建新订单</div>
@@ -478,35 +481,25 @@
       }
 
       // 每次只查本人的一页订单。详情单独保留，翻页和轮询都不覆盖用户的选择。
-      const pageSize = 10;
-      let page = 0;
+      const historyPage = orderUI.pager('historyPager', '我的历史订单', loadHistoryOrders);
       let requestId = 0;
       let historyLoading = false;
-      const previous = document.getElementById('previousPage');
-      const next = document.getElementById('nextPage');
-      previous.onclick = () => { if (page > 0) { page--; loadHistoryOrders(); } };
-      next.onclick = () => { page++; loadHistoryOrders(); };
 
       async function loadHistoryOrders() {
         if (!currentAccount || !contract) return;
         const request = ++requestId;
         historyLoading = true;
-        previous.disabled = next.disabled = true;
         try {
           const block = await contract.runner.provider.getBlock('latest');
           const blockTag = block.number;
-          const ids = await contract.getCustomerOrders(currentAccount, { blockTag });
+          await orderUI.syncWithdrawal('withdrawalBanner', contract, currentAccount, blockTag, refreshAll);
+          const myOrders = await historyPage(
+            contract,
+            (offset, limit, opts) => contract.getCustomerOrdersPage(currentAccount, offset, limit, opts),
+            blockTag
+          );
           if (request !== requestId) return;
-          const pages = Math.ceil(ids.length / pageSize);
-          page = Math.min(page, Math.max(0, pages - 1));
-          const pageIds = orderUI.customerPage(ids, page, pageSize);
-          const myOrders = await Promise.all(pageIds.map(id => contract.getOrder(id, { blockTag })));
-          if (request !== requestId) return;
-          document.getElementById('historyPager').hidden = pages <= 1;
-          document.getElementById('pageNumber').textContent = (page + 1) + ' / ' + pages;
-          previous.disabled = page === 0;
-          next.disabled = page + 1 >= pages;
-          if (currentDisplayOrderId === null && ids.length) loadCurrentOrder(ids[ids.length - 1]);
+          if (currentDisplayOrderId === null && myOrders.length > 0) loadCurrentOrder(myOrders[0].id);
           if (myOrders.length === 0) {
             historyContainer.innerHTML = '<div class="empty-state">暂无历史订单</div>';
             return;
@@ -651,7 +644,7 @@
           deliveryFeeInput.value = '';
           metadataInput.value = '';
           updateTotalPreview();
-          page = 0;
+          historyPage.reset();
           if (orderId !== null) {
             await loadCurrentOrder(orderId);
           }

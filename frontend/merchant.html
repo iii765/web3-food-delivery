@@ -162,6 +162,9 @@
       <button class="network-btn" data-chainid="10143">Monad Testnet</button>
     </div>
 
+    <!-- Pending Withdrawal Banner -->
+    <div class="card hidden" id="withdrawalBanner"></div>
+
     <!-- Pending Orders -->
     <div class="card">
       <div class="card-title" style="background-image:linear-gradient(90deg,#FF9800,#FF9800);">
@@ -281,6 +284,7 @@
             queuePage(contract, (offset, limit, opts) => contract.getPendingOrders(currentAccount, offset, limit, opts), block.number),
             personalPage(contract, (offset, limit, opts) =>
               contract.getMerchantOrders(currentAccount, offset, limit, opts), block.number),
+            orderUI.syncWithdrawal('withdrawalBanner', contract, currentAccount, block.number, loadAllOrders),
           ]);
 
           const inProgress = allOrders.filter(o => {

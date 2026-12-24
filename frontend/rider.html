@@ -148,6 +148,8 @@
       <button class="network-btn" data-chainid="10143">Monad Testnet</button>
     </div>
 
+    <div class="card hidden" id="withdrawalBanner"></div>
+
     <div class="card">
       <div class="card-title" style="background-image:linear-gradient(90deg,#2196F3,#2196F3);">
         可抢订单 <span class="section-count" id="availableCount"></span>
@@ -267,6 +269,7 @@
             personalPage(contract, (offset, limit, opts) =>
               contract.getRiderOrders(currentAccount, offset, limit, opts), block.number),
             contract.riderStake({ blockTag: block.number }),
+            orderUI.syncWithdrawal('withdrawalBanner', contract, currentAccount, block.number, loadAllOrders),
           ]);
           const available = candidates.filter(o => now <= o.deliveryDeadline &&
             o.customer.toLowerCase() !== currentAccount && o.merchant.toLowerCase() !== currentAccount);

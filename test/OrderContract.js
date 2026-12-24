@@ -226,11 +226,19 @@ describe("OrderContract - Web3外卖平台", function () {
       await expect(contract.connect(customer).confirmReceipt(1)).to.be.revertedWith("Invalid order status");
     });
 
-    it("过期的待接单仅能由顾客取消，不能再接单", async () => {
+    it("过期的待接单支持第三方清理退款，顾客仍可取消，且不能再接单", async () => {
+      await createOrder();
       await atDeadline(1);
       await expect(contract.connect(merchant).acceptOrder(1)).to.be.revertedWith("Delivery expired");
-      await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Invalid order status");
-      await contract.connect(customer).cancelOrder(1);
+      const tx = await contract.connect(stranger).claimTimeoutRefund(1);
+      await expect(tx).to.emit(contract, "OrderTimedOut").withArgs(1, stranger.address);
+      await expect(tx).to.changeEtherBalances([customer, contract], [ORDER_AMOUNT, -ORDER_AMOUNT]);
+      expect(await contract.getPendingOrders(merchant.address, 0, 10)).to.deep.equal([2n]);
+      expect(await contract.getMerchantOrders(merchant.address, 0, 10)).to.deep.equal([1n]);
+      expect((await contract.getOrder(1)).status).to.equal(5);
+      await contract.connect(customer).cancelOrder(2);
+      expect(await contract.getPendingOrders(merchant.address, 0, 10)).to.deep.equal([]);
+      expect(await contract.getMerchantOrders(merchant.address, 0, 10)).to.deep.equal([2n, 1n]);
     });
 
     it("到期后，即使尚未退款也不能再抢单或转入争议", async () => {
@@ -494,6 +502,118 @@ describe("OrderContract - Web3外卖平台", function () {
       await expect(contract.connect(stranger).withdrawFees(stranger.address)).to.be.revertedWith("Only owner");
       await contract.connect(owner).withdrawFees(owner.address);
       expect(await contract.protocolFees()).to.equal(0);
+    });
+  });
+
+  describe("v2 安全加固与顾客链上分页", () => {
+    it("拒收原生币的商家合约不阻塞正常结算，款项转入待提现并可安全提取", async () => {
+      const rejectMerchant = await ethers.deployContract("RejectingReceiver");
+      const rejectAddr = await rejectMerchant.getAddress();
+      const target = await contract.getAddress();
+      await contract.connect(customer).createOrder(rejectAddr, FOOD_AMOUNT, DELIVERY_FEE, "reject merchant", { value: ORDER_AMOUNT });
+      await rejectMerchant.acceptOrder(target, 1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      await contract.connect(rider).confirmDelivery(1);
+
+      const tx = await contract.connect(customer).confirmReceipt(1);
+      await expect(tx).to.emit(contract, "PaymentDeferred").withArgs(rejectAddr, MERCHANT_AMOUNT);
+      await expect(tx).to.changeEtherBalance(rider, RIDER_AMOUNT + STAKE);
+      expect(await contract.pendingWithdrawals(rejectAddr)).to.equal(MERCHANT_AMOUNT);
+
+      const wTx = await rejectMerchant.withdraw(target, stranger.address);
+      await expect(wTx).to.emit(contract, "WithdrawalClaimed").withArgs(rejectAddr, stranger.address, MERCHANT_AMOUNT);
+      await expect(wTx).to.changeEtherBalance(stranger, MERCHANT_AMOUNT);
+      expect(await contract.pendingWithdrawals(rejectAddr)).to.equal(0);
+    });
+
+    it("拒收原生币的顾客合约不阻塞骑手放弃与超时退款", async () => {
+      const rejectCustomer = await ethers.deployContract("RejectingReceiver");
+      const rejectAddr = await rejectCustomer.getAddress();
+      const target = await contract.getAddress();
+      await rejectCustomer.createOrder(target, merchant.address, FOOD_AMOUNT, DELIVERY_FEE, "reject customer", { value: ORDER_AMOUNT });
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+
+      const penalty = STAKE / 2n;
+      const abandonTx = await contract.connect(rider).abandonOrder(1);
+      await expect(abandonTx).to.emit(contract, "PaymentDeferred").withArgs(rejectAddr, penalty);
+      await expect(abandonTx).to.changeEtherBalance(rider, STAKE - penalty);
+      expect(await contract.pendingWithdrawals(rejectAddr)).to.equal(penalty);
+
+      await ethers.provider.send("evm_increaseTime", [7201]);
+      const timeoutTx = await contract.connect(stranger).claimTimeoutRefund(1);
+      await expect(timeoutTx).to.emit(contract, "PaymentDeferred").withArgs(rejectAddr, ORDER_AMOUNT);
+      expect(await contract.pendingWithdrawals(rejectAddr)).to.equal(ORDER_AMOUNT + penalty);
+
+      await expect(rejectCustomer.withdraw(target, stranger.address))
+        .to.changeEtherBalance(stranger, ORDER_AMOUNT + penalty);
+      expect(await contract.pendingWithdrawals(rejectAddr)).to.equal(0);
+    });
+
+    it("拒收原生币的骑手合约不阻塞全额裁决与仲裁超时退款", async () => {
+      const rejectRider = await ethers.deployContract("RejectingReceiver");
+      const rejectAddr = await rejectRider.getAddress();
+      const target = await contract.getAddress();
+
+      // 场景 1: resolveDispute(1, 10000)
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(1);
+      await rejectRider.claimOrder(target, 1, { value: STAKE });
+      await contract.connect(customer).disputeOrder(1, "issue 1");
+      const rTx = await contract.connect(owner).resolveDispute(1, 10000);
+      await expect(rTx).to.emit(contract, "PaymentDeferred").withArgs(rejectAddr, STAKE);
+      await expect(rTx).to.changeEtherBalance(customer, ORDER_AMOUNT);
+      expect(await contract.pendingWithdrawals(rejectAddr)).to.equal(STAKE);
+
+      // 场景 2: claimStaleDispute(2)
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(2);
+      await rejectRider.claimOrder(target, 2, { value: STAKE });
+      await contract.connect(customer).disputeOrder(2, "issue 2");
+      await ethers.provider.send("evm_increaseTime", [72 * 3600 + 1]);
+      const sTx = await contract.connect(customer).claimStaleDispute(2);
+      await expect(sTx).to.emit(contract, "PaymentDeferred").withArgs(rejectAddr, STAKE);
+      await expect(sTx).to.changeEtherBalance(customer, ORDER_AMOUNT);
+      expect(await contract.pendingWithdrawals(rejectAddr)).to.equal(STAKE * 2n);
+
+      await expect(rejectRider.withdraw(target, stranger.address))
+        .to.changeEtherBalance(stranger, STAKE * 2n);
+      expect(await contract.pendingWithdrawals(rejectAddr)).to.equal(0);
+    });
+
+    it("withdraw 校验边界并阻断重入攻击", async () => {
+      await expect(contract.connect(stranger).withdraw(ethers.ZeroAddress)).to.be.revertedWith("Invalid address");
+      await expect(contract.connect(stranger).withdraw(stranger.address)).to.be.revertedWith("Nothing to withdraw");
+
+      const attacker = await ethers.deployContract("ReentrantReceiver");
+      const attackerAddr = await attacker.getAddress();
+      const target = await contract.getAddress();
+      await attacker.setTarget(target);
+      await attacker.setRejectMode(true);
+      await attacker.createOrder(target, merchant.address, FOOD_AMOUNT, DELIVERY_FEE, "attack", { value: ORDER_AMOUNT });
+      await attacker.cancelOrder(target, 1);
+      expect(await contract.pendingWithdrawals(attackerAddr)).to.equal(ORDER_AMOUNT);
+
+      await attacker.setRejectMode(false);
+      await attacker.setAttackMode(true);
+      await expect(attacker.attackWithdraw(attackerAddr)).to.changeEtherBalance(attacker, ORDER_AMOUNT);
+      expect(await attacker.reentered()).to.equal(false);
+      expect(await contract.pendingWithdrawals(attackerAddr)).to.equal(0);
+    });
+
+    it("协议费为 0 时 withdrawFees revert", async () => {
+      await expect(contract.connect(owner).withdrawFees(owner.address)).to.be.revertedWith("No fees to withdraw");
+    });
+
+    it("getCustomerOrdersPage 支持倒序分页且越界不溢出", async () => {
+      for (let i = 0; i < 4; i++) await createOrder();
+      expect(await contract.getCustomerOrdersPage(customer.address, 0, 2)).to.deep.equal([4n, 3n]);
+      expect(await contract.getCustomerOrdersPage(customer.address, 2, 10)).to.deep.equal([2n, 1n]);
+      expect(await contract.getCustomerOrdersPage(customer.address, 4, 10)).to.deep.equal([]);
+      expect(await contract.getCustomerOrdersPage(customer.address, 0, 0)).to.deep.equal([]);
+      expect(await contract.getCustomerOrdersPage(customer.address, ethers.MaxUint256, 1)).to.deep.equal([]);
+      expect(await contract.getCustomerOrdersPage(customer.address, 1, ethers.MaxUint256)).to.deep.equal([3n, 2n, 1n]);
+      expect(await contract.getCustomerOrders(customer.address)).to.deep.equal([1n, 2n, 3n, 4n]);
     });
   });
 });

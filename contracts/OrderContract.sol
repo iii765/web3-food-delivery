@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
 /**
  * @title OrderContract
  * @notice Web3外卖平台核心订单合约
@@ -11,7 +13,7 @@ pragma solidity ^0.8.24;
  *   - 配送费：骑手 90%，协议 10%
  */
 
-contract OrderContract {
+contract OrderContract is ReentrancyGuard {
     // ============ 状态变量 ============
 
     address public owner;              // 协议管理员
@@ -67,6 +69,7 @@ contract OrderContract {
 
     mapping(uint256 => Settlement) public settlements;
     mapping(uint256 => mapping(address => string)) public evidence;
+    mapping(address => uint256) public pendingWithdrawals;
 
     // ============ 映射 ============
 
@@ -112,6 +115,8 @@ contract OrderContract {
     event EvidenceSubmitted(uint256 indexed orderId, address indexed participant, string referenceText);
     event DisputeResolved(uint256 indexed orderId, uint256 refundBps, uint256 customerRefund, bool expired);
     event OrderDisputed(uint256 indexed orderId, string reason);
+    event PaymentDeferred(address indexed recipient, uint256 amount);
+    event WithdrawalClaimed(address indexed recipient, address indexed to, uint256 amount);
 
     // ============ 修饰器 ============
 
@@ -259,7 +264,7 @@ contract OrderContract {
     }
 
     function abandonOrder(uint256 orderId)
-        external inStatus(orderId, OrderStatus.Delivering) withinDelivery(orderId)
+        external nonReentrant inStatus(orderId, OrderStatus.Delivering) withinDelivery(orderId)
     {
         Order storage order = orders[orderId];
         require(msg.sender == order.rider, "Only assigned rider");
@@ -296,6 +301,7 @@ contract OrderContract {
      */
     function confirmReceipt(uint256 _orderId)
         external
+        nonReentrant
         onlyCustomer(_orderId)
         inStatus(_orderId, OrderStatus.Delivered)
     {
@@ -305,7 +311,7 @@ contract OrderContract {
     }
 
     /// @notice 送达后留满 24 小时申诉期，任何人都可代为触发原有分账。
-    function settleUnconfirmed(uint256 orderId) external inStatus(orderId, OrderStatus.Delivered) {
+    function settleUnconfirmed(uint256 orderId) external nonReentrant inStatus(orderId, OrderStatus.Delivered) {
         Order storage order = orders[orderId];
         require(block.timestamp > order.deliveredAt + RECEIPT_WINDOW, "Receipt window open");
         order.status = OrderStatus.Completed;
@@ -317,6 +323,7 @@ contract OrderContract {
      */
     function cancelOrder(uint256 _orderId)
         external
+        nonReentrant
         onlyCustomer(_orderId)
         inStatus(_orderId, OrderStatus.Pending)
     {
@@ -326,12 +333,21 @@ contract OrderContract {
         _cancelAndRefund(orders[_orderId]);
     }
 
-    function claimTimeoutRefund(uint256 orderId) external {
+    function claimTimeoutRefund(uint256 orderId) external nonReentrant {
         Order storage order = orders[orderId];
-        require(order.status == OrderStatus.Accepted || order.status == OrderStatus.Delivering,
-            "Invalid order status");
+        require(
+            order.status == OrderStatus.Pending ||
+            order.status == OrderStatus.Accepted ||
+            order.status == OrderStatus.Delivering,
+            "Invalid order status"
+        );
         require(block.timestamp > order.deliveryDeadline, "Not timed out");
-        if (order.status == OrderStatus.Accepted) _remove(availableOrders, orderId);
+        if (order.status == OrderStatus.Pending) {
+            _remove(pendingOrders[order.merchant], orderId);
+            merchantOrders[order.merchant].push(orderId);
+        } else if (order.status == OrderStatus.Accepted) {
+            _remove(availableOrders, orderId);
+        }
         emit OrderTimedOut(orderId, msg.sender);
         _cancelAndRefund(order);
     }
@@ -400,7 +416,7 @@ contract OrderContract {
     }
 
     function resolveDispute(uint256 orderId, uint256 refundBps)
-        external onlyOwner inStatus(orderId, OrderStatus.Disputed)
+        external nonReentrant onlyOwner inStatus(orderId, OrderStatus.Disputed)
     {
         Order storage order = orders[orderId];
         require(block.timestamp <= order.disputedAt + disputeGracePeriod, "Dispute expired");
@@ -415,7 +431,7 @@ contract OrderContract {
     }
 
     function claimStaleDispute(uint256 orderId)
-        external onlyCustomer(orderId) inStatus(orderId, OrderStatus.Disputed)
+        external nonReentrant onlyCustomer(orderId) inStatus(orderId, OrderStatus.Disputed)
     {
         Order storage order = orders[orderId];
         require(block.timestamp > order.disputedAt + disputeGracePeriod, "Dispute still open");
@@ -454,16 +470,31 @@ contract OrderContract {
 
     function _pay(address recipient, uint256 amount) internal {
         if (amount == 0) return;
-        (bool success, ) = recipient.call{value: amount}("");
-        require(success, "Payment failed");
+        // 限制推送 gas 防止恶意合约消耗主交易 gas；失败时记入待提现余额，不阻塞订单结算或退款。
+        (bool success, ) = recipient.call{value: amount, gas: 30000}("");
+        if (!success) {
+            pendingWithdrawals[recipient] += amount;
+            emit PaymentDeferred(recipient, amount);
+        }
+    }
+
+    function withdraw(address payable to) external nonReentrant {
+        require(to != address(0), "Invalid address");
+        uint256 amount = pendingWithdrawals[msg.sender];
+        require(amount > 0, "Nothing to withdraw");
+        pendingWithdrawals[msg.sender] = 0;
+        (bool success, ) = to.call{value: amount}("");
+        require(success, "Withdraw failed");
+        emit WithdrawalClaimed(msg.sender, to, amount);
     }
 
     /**
      * @notice 提取协议费
      */
-    function withdrawFees(address payable _to) external onlyOwner {
+    function withdrawFees(address payable _to) external onlyOwner nonReentrant {
         require(_to != address(0), "Invalid address");
         uint256 amount = protocolFees;
+        require(amount > 0, "No fees to withdraw");
         protocolFees = 0;
         (bool success, ) = _to.call{value: amount}("");
         require(success, "Withdraw failed");
@@ -477,6 +508,12 @@ contract OrderContract {
 
     function getCustomerOrders(address _customer) external view returns (uint256[] memory) {
         return customerOrders[_customer];
+    }
+
+    function getCustomerOrdersPage(address customer, uint256 offset, uint256 limit)
+        external view returns (uint256[] memory)
+    {
+        return _page(customerOrders[customer], offset, limit);
     }
 
     // 从数组末端开始。先减 offset，再裁剪 limit，防止 offset + limit 溢出。

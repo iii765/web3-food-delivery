@@ -18,11 +18,14 @@ const orderUI = (() => {
   }
 
   async function checkContract(contract) {
+    const zero = "0x0000000000000000000000000000000000000000";
     try {
       const [merchant, rider] = await Promise.all([contract.MERCHANT_SHARE(), contract.RIDER_SHARE()]);
       if (merchant === 90n && rider === 90n && await contract.RECEIPT_WINDOW() === 86400n &&
           await contract.disputeGracePeriod() === 259200n && await contract.riderStake() > 0n &&
-          (await contract.getAvailableOrders(0, 0)).length === 0) return;
+          (await contract.getAvailableOrders(0, 0)).length === 0 &&
+          await contract.pendingWithdrawals(zero) === 0n &&
+          (await contract.getCustomerOrdersPage(zero, 0, 0)).length === 0) return;
     } catch (error) {
       if (!["BAD_DATA", "CALL_EXCEPTION"].includes(error.code)) throw error;
     }
@@ -106,7 +109,7 @@ const orderUI = (() => {
     const deadline = delivered ? order.deliveredAt + 86400n : order.deliveryDeadline;
     const label = delivered ? '申诉截止' : '送达截止';
     let html = `<div class="order-meta">${label} ${date(deadline)}</div>`;
-    if (now > deadline && status > 0) {
+    if (now > deadline) {
       html += delivered ? button('settleUnconfirmed', '期满结算') : button('claimTimeoutRefund', '超时退款给顾客');
     }
     if (status === 2 && role === 'rider' && now <= deadline) {
@@ -174,5 +177,39 @@ const orderUI = (() => {
     return read;
   }
 
-  return { pager, chainTime, actions, bindActions, network, bindNetworks, checkContract, connect, note, customerPage };
+  async function syncWithdrawal(containerId, contract, account, blockTag, refresh) {
+    const el = document.getElementById(containerId);
+    if (!el || !contract || !account) return;
+    try {
+      const pending = await contract.pendingWithdrawals(account, { blockTag });
+      if (pending === 0n) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      el.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div><div style="font-size:13px;color:#ffb74d;font-weight:600">待领取资金</div>
+        <div style="font-size:16px;font-weight:700;margin-top:2px">${ethers.formatEther(pending)} ${network.currency}</div></div>
+        <button type="button" class="btn btn-sm btn-outline" data-withdraw>立即提现</button>
+      </div>`;
+      const btn = el.querySelector('button[data-withdraw]');
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          const tx = await contract.withdraw(account);
+          await tx.wait();
+          await refresh();
+        } catch (error) {
+          alert(error.shortMessage || error.message);
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    } catch {
+      // 忽略瞬时读取失败，等待下次轮询重试。
+    }
+  }
+
+  return { pager, chainTime, actions, bindActions, network, bindNetworks, checkContract, connect, note, customerPage, syncWithdrawal };
 })();
