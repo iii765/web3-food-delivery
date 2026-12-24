@@ -134,4 +134,42 @@ describe("T0 前端", function () {
       for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
     }
   });
+
+  it("里程碑 C 店铺目录、双模式点餐、门户首页与四端底部导航完整", () => {
+    const storesLib = require("../frontend/stores");
+    for (const chainId of ["10143", "31337"]) {
+      const list = storesLib.getStores(chainId);
+      expect(list).to.have.length(3);
+      for (const store of list) {
+        expect(ethers.isAddress(store.merchantAddress)).to.equal(true);
+        expect(ethers.parseEther(store.deliveryFee)).to.be.greaterThan(0n);
+        for (const item of store.items) {
+          expect(ethers.parseEther(item.price)).to.be.greaterThan(0n);
+        }
+      }
+    }
+    const summary = storesLib.formatOrderSummary(
+      { name: "川香小馆" },
+      [{ name: "宫保鸡丁盖饭", qty: 1 }, { name: "现煮米饭", qty: 2 }],
+      "少辣"
+    );
+    expect(summary).to.equal("川香小馆：宫保鸡丁盖饭x1、现煮米饭x2（备注：少辣）");
+
+    const readFile = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
+    const customerHtml = readFile("customer.html");
+    for (const token of ['./stores.js', 'modeStorefront', 'modeCustom', 'cartSummary']) {
+      expect(customerHtml).to.include(token);
+    }
+    const indexHtml = readFile("index.html");
+    for (const token of ['10143', '31337', 'customer.html', 'admin.html']) {
+      expect(indexHtml).to.include(token);
+    }
+    for (const name of ["index.html", "customer.html", "merchant.html", "rider.html", "admin.html"]) {
+      const html = readFile(name);
+      for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
+    }
+    for (const name of ["customer.html", "merchant.html", "rider.html"]) {
+      expect(readFile(name)).to.include('href="admin.html"');
+    }
+  });
 });

@@ -6,6 +6,7 @@
   <title>用户端 - Web3 外卖</title>
   <script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
+  <script src="./stores.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./order-ui.js"></script>
   <style>
@@ -215,6 +216,57 @@
     .mt-12 { margin-top: 12px; }
     .mb-8 { margin-bottom: 8px; }
     .gap-8 { gap: 8px; }
+
+    /* Storefront mode */
+    .mode-tabs {
+      display: flex; gap: 6px; margin-bottom: 14px;
+      background: #121212; padding: 4px; border-radius: 10px; border: 1px solid #262626;
+    }
+    .mode-tab {
+      flex: 1; padding: 8px 10px; border: none; border-radius: 7px;
+      background: transparent; color: #888; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: .18s;
+    }
+    .mode-tab.active { background: #4CAF50; color: #fff; }
+    .store-strip {
+      display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px;
+    }
+    .store-card {
+      flex: 1 0 132px; background: #222; border: 1px solid #303030;
+      border-radius: 10px; padding: 10px; cursor: pointer; text-align: left; color: #e0e0e0;
+      transition: .16s;
+    }
+    .store-card.active {
+      border-color: #4CAF50; background: rgba(76, 175, 80, 0.12);
+    }
+    .store-card .s-name { font-size: 13px; font-weight: 600; margin-top: 4px; }
+    .store-card .s-tag { font-size: 11px; color: #888; margin-top: 2px; }
+    .store-card .s-fee { font-size: 11px; color: #81c784; margin-top: 4px; }
+    .menu-list {
+      border: 1px solid #262626; border-radius: 10px; overflow: hidden; margin-bottom: 12px;
+    }
+    .menu-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-bottom: 1px solid #262626; background: #1e1e1e;
+    }
+    .menu-row:last-child { border-bottom: none; }
+    .menu-info .m-name { font-size: 13.5px; font-weight: 600; }
+    .menu-info .m-desc { font-size: 11.5px; color: #888; margin-top: 2px; }
+    .menu-info .m-price { font-size: 12px; color: #81c784; font-weight: 600; margin-top: 3px; }
+    .qty-ctrl { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .qty-btn {
+      width: 26px; height: 26px; border-radius: 6px; border: 1px solid #3a3a3a;
+      background: #2a2a2a; color: #fff; font-size: 15px; line-height: 1; cursor: pointer;
+    }
+    .qty-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .qty-num { min-width: 18px; text-align: center; font-size: 13px; font-weight: 600; }
+    .cart-summary {
+      background: #222; border: 1px solid #303030; border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 12px; font-size: 12.5px;
+    }
+    .cart-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; }
+    .cart-total { font-size: 14px; font-weight: 700; color: #4CAF50; border-top: 1px solid #333; padding-top: 6px; margin-top: 4px; }
+    .cart-clear { background: none; border: none; color: #ef5350; font-size: 12px; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -244,25 +296,42 @@
     <!-- Create Order -->
     <div class="card">
       <div class="card-title" style="background-image:linear-gradient(90deg,#4CAF50,#4CAF50);">创建新订单</div>
-      <div class="form-group">
-        <label class="form-label">商家地址</label>
-        <input class="form-input" id="merchantAddr" placeholder="0x..." />
+      <div class="mode-tabs" role="tablist">
+        <button type="button" class="mode-tab active" id="modeStorefront">🏪 选店点餐</button>
+        <button type="button" class="mode-tab" id="modeCustom">⚙️ 自定义下单</button>
       </div>
-      <div class="form-group">
-        <label class="form-label">餐厅价格 / 餐费 (<span data-currency></span>)</label>
-        <input class="form-input" id="foodAmount" type="number" step="0.001" min="0" placeholder="0.08" />
+
+      <div id="storefrontPane">
+        <div class="store-strip" id="storeStrip"></div>
+        <div class="menu-list" id="menuList"></div>
+        <div class="form-group">
+          <label class="form-label">口味备注（可选，公开上链请勿填写地址或电话）</label>
+          <input class="form-input" id="cartNoteInput" placeholder="例：少辣、不要香菜" />
+        </div>
+        <div class="cart-summary" id="cartSummary"></div>
       </div>
-      <div class="form-group">
-        <label class="form-label">配送费 (<span data-currency></span>)</label>
-        <input class="form-input" id="deliveryFee" type="number" step="0.001" min="0" placeholder="0.02" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">应付总额 (msg.value = 餐费 + 配送费)</label>
-        <div class="order-amount" id="totalPreview" style="font-size:18px;margin:0">0 <span data-currency></span></div>
-      </div>
-      <div class="form-group">
-        <label class="form-label">菜品备注（公开上链，请勿填写地址或电话）</label>
-        <textarea class="form-input" id="orderMetadata" placeholder="例：1份宫保鸡丁 + 1份米饭" rows="2"></textarea>
+
+      <div id="customOrderPane" class="hidden">
+        <div class="form-group">
+          <label class="form-label">商家地址</label>
+          <input class="form-input" id="merchantAddr" placeholder="0x..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label">餐厅价格 / 餐费 (<span data-currency></span>)</label>
+          <input class="form-input" id="foodAmount" type="number" step="0.001" min="0" placeholder="0.08" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">配送费 (<span data-currency></span>)</label>
+          <input class="form-input" id="deliveryFee" type="number" step="0.001" min="0" placeholder="0.02" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">应付总额 (msg.value = 餐费 + 配送费)</label>
+          <div class="order-amount" id="totalPreview" style="font-size:18px;margin:0">0 <span data-currency></span></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">菜品备注（公开上链，请勿填写地址或电话）</label>
+          <textarea class="form-input" id="orderMetadata" placeholder="例：1份宫保鸡丁 + 1份米饭" rows="2"></textarea>
+        </div>
       </div>
       <button class="btn btn-primary" id="createOrderBtn" disabled>创建订单</button>
     </div>
@@ -295,6 +364,9 @@
     </a>
     <a class="nav-link rider-link" href="rider.html">
       <span class="nav-icon">🛵</span>骑手端
+    </a>
+    <a class="nav-link" href="admin.html">
+      <span class="nav-icon">🛠️</span>平台端
     </a>
   </div>
 
@@ -583,6 +655,144 @@
         }
       };
 
+      // -------- STOREFRONT --------
+      const stores = window.WEB3_FOOD_STORES.getStores(orderUI.network.chainId);
+      const modeStorefrontBtn = document.getElementById('modeStorefront');
+      const modeCustomBtn = document.getElementById('modeCustom');
+      const storefrontPane = document.getElementById('storefrontPane');
+      const customOrderPane = document.getElementById('customOrderPane');
+      const storeStrip = document.getElementById('storeStrip');
+      const menuList = document.getElementById('menuList');
+      const cartNoteInput = document.getElementById('cartNoteInput');
+      const cartSummary = document.getElementById('cartSummary');
+      let orderMode = 'storefront';
+      let activeStoreId = stores[0].id;
+      const cart = new Map();
+
+      function activeStore() {
+        return stores.find(s => s.id === activeStoreId) || stores[0];
+      }
+
+      function setOrderMode(mode) {
+        orderMode = mode;
+        const isStorefront = mode === 'storefront';
+        modeStorefrontBtn.classList.toggle('active', isStorefront);
+        modeCustomBtn.classList.toggle('active', !isStorefront);
+        storefrontPane.classList.toggle('hidden', !isStorefront);
+        customOrderPane.classList.toggle('hidden', isStorefront);
+        if (isStorefront) syncCartToForm();
+      }
+
+      function syncCartToForm() {
+        const store = activeStore();
+        const picked = [];
+        let qtyTotal = 0;
+        let foodWei = 0n;
+        for (const item of store.items) {
+          const qty = cart.get(item.id) || 0;
+          if (qty > 0) {
+            picked.push({ name: item.name, qty, price: item.price });
+            qtyTotal += qty;
+            foodWei += ethers.parseEther(item.price) * BigInt(qty);
+          }
+        }
+        const deliveryWei = picked.length > 0 ? ethers.parseEther(store.deliveryFee) : 0n;
+        const totalWei = foodWei + deliveryWei;
+        merchantInput.value = store.merchantAddress;
+        foodAmountInput.value = ethers.formatEther(foodWei);
+        deliveryFeeInput.value = ethers.formatEther(deliveryWei);
+        metadataInput.value = picked.length > 0
+          ? window.WEB3_FOOD_STORES.formatOrderSummary(store, picked, cartNoteInput.value)
+          : '';
+        updateTotalPreview();
+
+        if (picked.length === 0) {
+          cartSummary.innerHTML = `<div style="color:#888">暂未选择菜品 · 配送费 ${store.deliveryFee} ${currency}</div>`;
+          return;
+        }
+        cartSummary.innerHTML = `
+          <div class="cart-row"><span>已选 ${qtyTotal} 件 · ${store.name}</span><button type="button" class="cart-clear" id="clearCartBtn">清空</button></div>
+          <div class="cart-row"><span>餐费小计</span><span>${ethers.formatEther(foodWei)} ${currency}</span></div>
+          <div class="cart-row"><span>配送费</span><span>${ethers.formatEther(deliveryWei)} ${currency}</span></div>
+          <div class="cart-row cart-total"><span>应付总额</span><span>${ethers.formatEther(totalWei)} ${currency}</span></div>
+        `;
+        document.getElementById('clearCartBtn').onclick = () => {
+          cart.clear();
+          renderMenu();
+          syncCartToForm();
+        };
+      }
+
+      function renderStores() {
+        storeStrip.innerHTML = stores.map(s => `
+          <button type="button" class="store-card ${s.id === activeStoreId ? 'active' : ''}" data-store="${s.id}">
+            <div style="font-size:20px">${s.icon}</div>
+            <div class="s-name">${s.name}</div>
+            <div class="s-tag">${s.tag}</div>
+            <div class="s-fee">配送 ${s.deliveryFee} ${currency}</div>
+          </button>
+        `).join('');
+        storeStrip.querySelectorAll('button[data-store]').forEach(btn => {
+          btn.onclick = () => {
+            if (btn.dataset.store === activeStoreId) return;
+            activeStoreId = btn.dataset.store;
+            cart.clear();
+            renderStores();
+            renderMenu();
+            syncCartToForm();
+          };
+        });
+      }
+
+      function renderMenu() {
+        const store = activeStore();
+        menuList.innerHTML = store.items.map(item => {
+          const qty = cart.get(item.id) || 0;
+          return `
+            <div class="menu-row">
+              <div class="menu-info">
+                <div class="m-name">${item.name}</div>
+                <div class="m-desc">${item.desc}</div>
+                <div class="m-price">${item.price} ${currency}</div>
+              </div>
+              <div class="qty-ctrl">
+                <button type="button" class="qty-btn" data-dec="${item.id}" ${qty === 0 ? 'disabled' : ''}>-</button>
+                <span class="qty-num">${qty}</span>
+                <button type="button" class="qty-btn" data-inc="${item.id}">+</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+        menuList.querySelectorAll('button[data-inc]').forEach(btn => {
+          btn.onclick = () => {
+            const id = btn.dataset.inc;
+            cart.set(id, (cart.get(id) || 0) + 1);
+            renderMenu();
+            syncCartToForm();
+          };
+        });
+        menuList.querySelectorAll('button[data-dec]').forEach(btn => {
+          btn.onclick = () => {
+            const id = btn.dataset.dec;
+            const next = Math.max(0, (cart.get(id) || 0) - 1);
+            if (next === 0) cart.delete(id);
+            else cart.set(id, next);
+            renderMenu();
+            syncCartToForm();
+          };
+        });
+      }
+
+      modeStorefrontBtn.addEventListener('click', () => setOrderMode('storefront'));
+      modeCustomBtn.addEventListener('click', () => setOrderMode('custom'));
+      cartNoteInput.addEventListener('input', () => {
+        if (orderMode === 'storefront') syncCartToForm();
+      });
+
+      renderStores();
+      renderMenu();
+      syncCartToForm();
+
       // -------- CREATE ORDER --------
       function updateTotalPreview() {
         try {
@@ -597,6 +807,13 @@
       deliveryFeeInput.addEventListener('input', updateTotalPreview);
 
       createBtn.addEventListener('click', async function() {
+        if (orderMode === 'storefront') {
+          syncCartToForm();
+          if (cart.size === 0) {
+            alert('请先在菜单中至少选择 1 件菜品');
+            return;
+          }
+        }
         const merchant = merchantInput.value.trim();
         const foodAmount = foodAmountInput.value.trim();
         const deliveryFee = deliveryFeeInput.value.trim();
@@ -639,11 +856,15 @@
             } catch(_) {}
           }
           // Clear form
+          cart.clear();
+          cartNoteInput.value = '';
+          renderMenu();
           merchantInput.value = '';
           foodAmountInput.value = '';
           deliveryFeeInput.value = '';
           metadataInput.value = '';
-          updateTotalPreview();
+          if (orderMode === 'storefront') syncCartToForm();
+          else updateTotalPreview();
           historyPage.reset();
           if (orderId !== null) {
             await loadCurrentOrder(orderId);

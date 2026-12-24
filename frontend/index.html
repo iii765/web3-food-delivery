@@ -3,58 +3,209 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Web3 外卖平台 · 本地测试入口</title>
+  <title>Web3 外卖平台 · 链上托管与自动分账</title>
   <script src="./config.js"></script>
   <style>
-    :root { color-scheme: dark; --bg:#0b1020; --card:#151d35; --line:#2a365a; --primary:#7c9cff; --text:#edf1ff; --muted:#9cabc8; }
-    * { box-sizing:border-box; }
-    body { margin:0; min-height:100vh; font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif; background:radial-gradient(circle at 10% 10%,#202f61 0,transparent 28%),var(--bg); color:var(--text); }
-    main { max-width:980px; padding:64px 24px; margin:auto; }
-    h1 { margin:0 0 12px; font-size:clamp(30px,5vw,48px); }
-    .lead { margin:0 0 28px; color:var(--muted); font-size:17px; line-height:1.7; }
-    .network { display:flex; gap:10px; flex-wrap:wrap; margin:0 0 34px; }
-    .badge { padding:9px 12px; background:#101934; border:1px solid var(--line); border-radius:9px; color:#c9d5ff; font-size:14px; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:16px; }
-    a.card { display:block; padding:22px; border:1px solid var(--line); border-radius:15px; background:linear-gradient(145deg,#192443,#111a31); text-decoration:none; color:var(--text); transition:transform .15s,border-color .15s; }
-    a.card:hover { transform:translateY(-3px); border-color:var(--primary); }
-    .icon { font-size:29px; display:block; margin-bottom:12px; }
-    .title { font-size:19px; font-weight:700; margin-bottom:8px; }
-    .desc { color:var(--muted); font-size:14px; line-height:1.6; }
-    .steps { margin-top:36px; padding:22px; border-left:3px solid var(--primary); background:#101934; border-radius:0 12px 12px 0; line-height:1.85; color:#cad5ef; }
-    code { padding:2px 6px; border-radius:5px; background:#232f50; color:#d9e2ff; }
-    .warning { margin-top:22px; color:#f4c780; font-size:14px; }
+    :root {
+      color-scheme: dark;
+      --bg: #090d1a;
+      --card: #121a30;
+      --card-hover: #182341;
+      --line: #263458;
+      --primary: #4caf50;
+      --accent: #7c9cff;
+      --text: #eef2ff;
+      --muted: #98a8c7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(76, 175, 80, 0.16) 0, transparent 34%),
+        radial-gradient(circle at 88% 12%, rgba(124, 156, 255, 0.18) 0, transparent 36%),
+        var(--bg);
+      color: var(--text);
+    }
+    main { max-width: 1020px; padding: 52px 24px 64px; margin: auto; }
+    .top-row {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 14px; margin-bottom: 18px;
+    }
+    .brand-tag {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(76, 175, 80, 0.14); border: 1px solid rgba(76, 175, 80, 0.35);
+      color: #8ee092; font-size: 12px; font-weight: 600;
+    }
+    .net-switch {
+      display: inline-flex; background: #10172b; border: 1px solid var(--line);
+      border-radius: 10px; padding: 3px; gap: 3px;
+    }
+    .net-btn {
+      border: none; background: transparent; color: var(--muted);
+      padding: 7px 14px; border-radius: 7px; font-size: 13px; cursor: pointer;
+      transition: .18s; font-weight: 600;
+    }
+    .net-btn.active { background: var(--accent); color: #0a1020; }
+    .net-btn:not(.active):hover { color: var(--text); }
+    h1 { margin: 0 0 12px; font-size: clamp(30px, 5vw, 48px); letter-spacing: -0.5px; }
+    .lead { margin: 0 0 24px; color: var(--muted); font-size: 16px; line-height: 1.75; max-width: 720px; }
+    .meta-strip {
+      display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 28px;
+    }
+    .badge {
+      padding: 9px 13px; background: #0f172c; border: 1px solid var(--line);
+      border-radius: 10px; color: #cad6f5; font-size: 13px; line-height: 1.4;
+    }
+    .badge a { color: #96b0ff; text-decoration: none; font-family: monospace; }
+    .badge a:hover { text-decoration: underline; }
+    .rules {
+      display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 32px;
+    }
+    .rule-pill {
+      font-size: 12px; color: #b9c8e8; background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 999px;
+      padding: 5px 12px;
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 16px;
+    }
+    a.card {
+      display: flex; flex-direction: column; padding: 22px;
+      border: 1px solid var(--line); border-radius: 16px;
+      background: linear-gradient(155deg, #17223f, #10182d);
+      text-decoration: none; color: var(--text);
+      transition: transform .16s ease, border-color .16s ease, background .16s ease;
+    }
+    a.card:hover { transform: translateY(-3px); border-color: var(--accent); background: var(--card-hover); }
+    .icon { font-size: 30px; margin-bottom: 12px; }
+    .title { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+    .desc { color: var(--muted); font-size: 13.5px; line-height: 1.65; flex: 1; }
+    .cta { margin-top: 14px; font-size: 13px; font-weight: 600; color: #96b0ff; }
+    a.card.customer .cta { color: #78db7c; }
+    a.card.merchant .cta { color: #ffb74d; }
+    a.card.rider .cta { color: #64b5f6; }
+    a.card.admin .cta { color: #ce93d8; }
+    .guide {
+      margin-top: 32px; padding: 20px 22px;
+      border-left: 3px solid var(--accent); background: #0f172c;
+      border-radius: 0 12px 12px 0; line-height: 1.85; color: #cad5ef; font-size: 14px;
+    }
+    code { padding: 2px 6px; border-radius: 5px; background: #202c4d; color: #dce4ff; font-size: 13px; }
   </style>
 </head>
 <body>
   <main>
-    <h1>🛵 Web3 外卖平台</h1>
-    <p class="lead">本地联调统一入口。按角色打开页面、切换 MetaMask 账户，完成一笔订单的全流程测试。</p>
-
-    <div class="network">
-      <span class="badge" id="networkName">本地网络：Hardhat Local（31337）</span>
-      <span class="badge" id="contractAddress">合约：加载中…</span>
+    <div class="top-row">
+      <span class="brand-tag">● OrderContract v2 · 智能合约资金托管</span>
+      <div class="net-switch" role="group" aria-label="网络切换">
+        <button type="button" class="net-btn active" data-chain="10143">Monad Testnet</button>
+        <button type="button" class="net-btn" data-chain="31337">Hardhat Local</button>
+      </div>
     </div>
 
-    <section class="grid" aria-label="角色测试页面">
-      <a class="card" href="customer.html"><span class="icon">🙋</span><div class="title">用户端</div><div class="desc">下单、查看订单、确认收货或取消待接单订单。</div></a>
-      <a class="card" href="merchant.html"><span class="icon">🏪</span><div class="title">商家端</div><div class="desc">查看分配给自己的订单并接单。</div></a>
-      <a class="card" href="rider.html"><span class="icon">🛵</span><div class="title">骑手端</div><div class="desc">抢已接订单，并在配送后确认送达。</div></a>
-      <a class="card" href="admin.html"><span class="icon">🛠️</span><div class="title">管理端</div><div class="desc">查看订单总览、协议费用和链上事件。</div></a>
+    <h1>🛵 Web3 外卖平台</h1>
+    <p class="lead">基于 Solidity 智能合约实现订单资金托管、履约质押约束、争议仲裁与自动分账。选店点餐即可链上下单，四端共享同一份 v2 合约接口。</p>
+
+    <div class="meta-strip">
+      <span class="badge" id="networkBadge">网络：Monad Testnet（10143）</span>
+      <span class="badge" id="contractBadge">合约：加载中…</span>
+      <span class="badge" id="currencyBadge">结算币种：MON</span>
+    </div>
+
+    <div class="rules" aria-label="核心规则">
+      <span class="rule-pill">餐费 90% 商家 / 10% 协议</span>
+      <span class="rule-pill">配送费 90% 骑手 / 10% 协议</span>
+      <span class="rule-pill">骑手质押 0.01 原生币</span>
+      <span class="rule-pill">2h 超时退款 · 24h 申诉 · 72h 仲裁</span>
+      <span class="rule-pill">v2 重入保护 + Pull 提现兜底</span>
+    </div>
+
+    <section class="grid" aria-label="角色入口">
+      <a class="card customer" data-role="customer.html" href="customer.html?chain=10143">
+        <span class="icon">🛒</span>
+        <div class="title">用户端 · 选店点餐</div>
+        <div class="desc">浏览示例店铺菜单、购物车自动算价并支持自定义商家下单、取消退款与确认收货。</div>
+        <span class="cta">进入用户端 →</span>
+      </a>
+      <a class="card merchant" data-role="merchant.html" href="merchant.html?chain=10143">
+        <span class="icon">🏪</span>
+        <div class="title">商家端 · 接单履约</div>
+        <div class="desc">分页查看待接订单、在途与历史订单，及时接单并处理异常或争议。</div>
+        <span class="cta">进入商家端 →</span>
+      </a>
+      <a class="card rider" data-role="rider.html" href="rider.html?chain=10143">
+        <span class="icon">🛵</span>
+        <div class="title">骑手端 · 质押抢单</div>
+        <div class="desc">质押 0.01 原生币抢单、标记送达、放弃重抢，支持待提现余额一键提取。</div>
+        <span class="cta">进入骑手端 →</span>
+      </a>
+      <a class="card admin" data-role="admin.html" href="admin.html?chain=10143">
+        <span class="icon">🛠️</span>
+        <div class="title">平台端 · 看板与仲裁</div>
+        <div class="desc">查看分页订单与实时事件、裁决争议比例、提取协议费与调整参数。</div>
+        <span class="cta">进入平台端 →</span>
+      </a>
     </section>
 
-    <div class="steps">
-      <strong>本地测试顺序：</strong><br>
-      1. 终端 A：<code>npm run node</code><br>
-      2. 终端 B：<code>npm run deploy:local</code>（自动同步最新地址）<br>
-      3. 终端 C：<code>npm run serve</code><br>
-      4. 用户端下单 → 商家端接单 → 骑手端抢单/送达 → 用户端确认收货 → 管理端核对分账
-    </div>
-    <p class="warning">本地链重启会清空订单和合约；每次重启后都必须重新执行 <code>npm run deploy:local</code>，再刷新页面。</p>
+    <div class="guide" id="guideBox"></div>
   </main>
+
   <script>
-    const local = window.WEB3_FOOD_CONFIG.networks["31337"];
-    document.getElementById("networkName").textContent = `本地网络：${local.name}（${local.chainId}）`;
-    document.getElementById("contractAddress").textContent = `合约：${local.contractAddress.slice(0, 10)}…${local.contractAddress.slice(-6)}`;
+    (function () {
+      const networks = window.WEB3_FOOD_CONFIG.networks;
+      const queryChain = new URLSearchParams(location.search).get("chain");
+      let activeChain = Object.hasOwn(networks, queryChain) ? queryChain : "10143";
+
+      function renderNetwork() {
+        const cfg = networks[activeChain];
+        document.querySelectorAll(".net-btn").forEach(btn => {
+          btn.classList.toggle("active", btn.dataset.chain === activeChain);
+        });
+        document.getElementById("networkBadge").textContent = `网络：${cfg.name}（${cfg.chainId}）`;
+        document.getElementById("currencyBadge").textContent = `结算币种：${cfg.currency}`;
+
+        const shortAddr = `${cfg.contractAddress.slice(0, 10)}…${cfg.contractAddress.slice(-6)}`;
+        const contractBadge = document.getElementById("contractBadge");
+        if (cfg.explorer) {
+          contractBadge.innerHTML = `合约：<a href="${cfg.explorer}/address/${cfg.contractAddress}" target="_blank" rel="noopener">${shortAddr} ↗</a>`;
+        } else {
+          contractBadge.textContent = `合约：${shortAddr}`;
+        }
+
+        document.querySelectorAll("a[data-role]").forEach(link => {
+          link.href = `${link.dataset.role}?chain=${activeChain}`;
+        });
+
+        const guide = document.getElementById("guideBox");
+        if (activeChain === "10143") {
+          guide.innerHTML =
+            `<strong>Monad Testnet 体验流程：</strong><br>` +
+            `1. 确保 MetaMask 已授权你的 3 个测试账户并领取少量测试 <code>MON</code>。<br>` +
+            `2. 在 <strong>用户端</strong> 选店加购下单 → <strong>商家端</strong> 切换账户接单 → <strong>骑手端</strong> 质押抢单并送达 → <strong>用户端</strong> 确认收货自动分账。<br>` +
+            `3. 页面右上角内置「切换账户」按钮，可在同浏览器快速切换角色账户；在 <strong>平台端</strong> 可查看订单与协议费。`;
+        } else {
+          guide.innerHTML =
+            `<strong>本地 Hardhat 联调顺序：</strong><br>` +
+            `1. 终端 A 运行 <code>npm run node</code> · 终端 B 运行 <code>npm run deploy:local</code> · 终端 C 运行 <code>npm run serve</code>。<br>` +
+            `2. 本地重启后合约会清空，请重新部署并强制刷新页面（<code>Ctrl + Shift + R</code>）。`;
+        }
+      }
+
+      document.querySelectorAll(".net-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeChain = btn.dataset.chain;
+          const url = new URL(location.href);
+          url.searchParams.set("chain", activeChain);
+          history.replaceState(null, "", url.toString());
+          renderNetwork();
+        });
+      });
+
+      renderNetwork();
+    })();
   </script>
 </body>
 </html>
