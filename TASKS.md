@@ -158,7 +158,7 @@
 
 **现状**
 - [x] 已在 Monad Testnet（chainId 10143）部署新版 `OrderContract(7200)` 至 `0x21626a9980D22B389A93CC7367ad3CAf51F986c4` 并同步 `frontend/config.js`。
-- [x] 已通过 `npm run t6:check` 只读校验及 `npm run t6:send` 5 步三钱包真实订单全流程验证（实收与 `protocolFees` 均一致），公开交易记录见 [部署清单](DEPLOY-MONAD.md)。真实浏览器 MetaMask 手动点击验收可按需另行体验。
+- [x] 已通过 `npm run t6:check` 只读校验、`npm run t6:send` 5 步三钱包真实订单对账、真实 MetaMask 浏览器四端全流程（订单 `#3`）及管理端 `withdrawFees` 提取协议费验收，公开记录见 [部署清单](DEPLOY-MONAD.md)。
 
 **目标**
 - 用 `.env` 中的测试网私钥部署最新合约到 Monad Testnet（chainId 10143）
@@ -185,4 +185,4 @@
 | T3 争议结构化 | 本地完成 | feat/t3-dispute-resolution | 5077b31 | 40 passing |
 | T4 事件索引 | 本地完成 | feat/t4-role-orders | 33a920e | 50 passing |
 | T5 文档统一 | 并入 T0 | fix/t0-project-baseline | `bc5a31b`、`94a848e` | 23 passing |
-| T6 Monad 验证 | 测试网部署与 5 步真实订单验收已完成（浏览器 MetaMask 手动验收可另行体验） | feat/stage2-frontend-polish | `2d0c8ac`（另见本轮 T6 提交） | 55 passing + Monad 10143 实链 5 步到账核对通过 |
+| T6 Monad 验证 | 全部完成（脚本 5 步 + 真实 MetaMask 四端 + `withdrawFees`） | feat/stage2-frontend-polish | `44b805a`（含本轮归档提交） | 56 passing + Monad 10143 实链全流程验收通过 |

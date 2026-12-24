@@ -139,6 +139,7 @@
       <div class="wallet-section">
         <span class="wallet-addr hidden" id="walletAddr"></span>
         <button class="wallet-btn" id="connectBtn">连接钱包</button>
+        <button class="wallet-btn" id="switchAccountBtn" title="在 MetaMask 中重新勾选或切换账户">切换账户</button>
       </div>
     </div>
 
@@ -199,6 +200,7 @@
       let pollTimer = null;
 
       const connectBtn = document.getElementById('connectBtn');
+      const switchAccountBtn = document.getElementById('switchAccountBtn');
       const walletAddr = document.getElementById('walletAddr');
       const availableContainer = document.getElementById('availableOrders');
       const deliveringContainer = document.getElementById('deliveringOrders');
@@ -221,10 +223,10 @@
         return '操作失败，请重试';
       }
 
-      async function connectWallet() {
+      async function connectWallet(options) {
         connectBtn.disabled = true;
         try {
-          const connected = await orderUI.connect(window.ORDER_ABI);
+          const connected = await orderUI.connect(window.ORDER_ABI, options);
           currentAccount = connected.account;
           contract = connected.contract;
           orderUI.bindActions(contract, loadAllOrders);
@@ -408,6 +410,15 @@
 
       connectBtn.addEventListener('click', async function() {
         if (await connectWallet()) { refreshOrders(); startPolling(); }
+      });
+
+      switchAccountBtn.addEventListener('click', async function() {
+        switchAccountBtn.disabled = true;
+        try {
+          if (await connectWallet({ selectAccount: true })) { refreshOrders(); startPolling(); }
+        } finally {
+          switchAccountBtn.disabled = false;
+        }
       });
 
       // 不自动连接：角色页必须由用户主动点击“连接钱包”，避免跨页面显示过期的钱包状态。

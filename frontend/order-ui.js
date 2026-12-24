@@ -29,11 +29,21 @@ const orderUI = (() => {
     throw new Error("当前地址没有兼容的分账合约，请核对部署版本和网络。");
   }
 
-  async function connect(abi) {
+  let listenersBound = false;
+  let actionsBound = false;
+  let actionContext = null;
+
+  async function connect(abi, options = {}) {
     const wallet = window.ethereum;
     if (!wallet) throw new Error("请安装 MetaMask 浏览器插件");
     if (!abi) throw new Error("缺少合约接口，请先执行 npx hardhat compile 并刷新页面。");
-    await wallet.request({ method: "eth_requestAccounts" });
+    if (options.selectAccount) {
+      await wallet.request({
+        method: "wallet_requestPermissions",
+        params: [{ eth_accounts: {} }],
+      });
+    }
+    const accounts = await wallet.request({ method: "eth_requestAccounts" });
     if (Number(await wallet.request({ method: "eth_chainId" })) !== network.chainId) {
       try {
         await wallet.request({ method: "wallet_switchEthereumChain", params: [{ chainId: network.chainIdHex }] });
@@ -51,11 +61,14 @@ const orderUI = (() => {
     if ((await provider.getNetwork()).chainId !== BigInt(network.chainId)) {
       throw new Error("钱包网络与所选网络不一致，请切换网络后重试。");
     }
-    const signer = await provider.getSigner();
+    const signer = accounts && accounts[0] ? await provider.getSigner(accounts[0]) : await provider.getSigner();
     const contract = new ethers.Contract(network.contractAddress, abi, signer);
     await checkContract(contract);
-    wallet.on("accountsChanged", () => location.reload());
-    wallet.on("chainChanged", () => location.reload());
+    if (!listenersBound) {
+      listenersBound = true;
+      wallet.on("accountsChanged", () => location.reload());
+      wallet.on("chainChanged", () => location.reload());
+    }
     return { contract, account: signer.address.toLowerCase() };
   }
 
@@ -104,9 +117,13 @@ const orderUI = (() => {
   }
 
   function bindActions(contract, refresh) {
+    actionContext = { contract, refresh };
+    if (actionsBound) return;
+    actionsBound = true;
     document.addEventListener('click', async event => {
       const button = event.target.closest('button[data-action]');
-      if (!button) return;
+      if (!button || !actionContext) return;
+      const { contract: activeContract, refresh: activeRefresh } = actionContext;
       const { action, order } = button.dataset;
       if (!['settleUnconfirmed', 'claimTimeoutRefund', 'claimStaleDispute', 'abandonOrder', 'disputeOrder', 'submitEvidence'].includes(action)) return;
       button.disabled = true;
@@ -119,9 +136,9 @@ const orderUI = (() => {
           if (!value) return;
           args.push(value);
         }
-        const tx = await contract[action](...args);
+        const tx = await activeContract[action](...args);
         await tx.wait();
-        await refresh();
+        await activeRefresh();
       } catch (error) {
         alert(error.shortMessage || error.message);
       } finally {

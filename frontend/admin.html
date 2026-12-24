@@ -349,6 +349,7 @@
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <span class="owner-status" id="ownerWalletStatus">未连接管理员钱包</span>
       <button type="button" class="refresh-btn" id="connectOwnerBtn">连接管理员钱包</button>
+      <button type="button" class="refresh-btn" id="switchOwnerBtn" style="background:#333">切换账户</button>
     </div>
   </div>
   <div class="owner-meta">
@@ -736,11 +737,12 @@ async function openRuling(id) {
   } catch (error) { alert(error.shortMessage || error.message); }
 }
 
-async function ensureOwnerSession() {
+async function ensureOwnerSession(options) {
   if (!contract) await connect();
   if (!contract) throw new Error('请先确认节点连接正常');
+  if (options?.selectAccount) ownerSession = null;
   if (!ownerSession) {
-    ownerSession = await orderUI.connect(window.ORDER_ABI);
+    ownerSession = await orderUI.connect(window.ORDER_ABI, options);
   }
   const expectedOwner = (onChainOwner || await contract.owner()).toLowerCase();
   if (expectedOwner !== ownerSession.account) {
@@ -760,6 +762,18 @@ document.getElementById('connectOwnerBtn').addEventListener('click', async () =>
   btn.disabled = true;
   try {
     await ensureOwnerSession();
+  } catch (error) {
+    alert(error.shortMessage || error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('switchOwnerBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('switchOwnerBtn');
+  btn.disabled = true;
+  try {
+    await ensureOwnerSession({ selectAccount: true });
   } catch (error) {
     alert(error.shortMessage || error.message);
   } finally {

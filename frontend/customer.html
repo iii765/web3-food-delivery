@@ -228,6 +228,7 @@
       <div class="wallet-section">
         <span class="wallet-addr hidden" id="walletAddr"></span>
         <button class="wallet-btn" id="connectBtn">连接钱包</button>
+        <button class="wallet-btn" id="switchAccountBtn" title="在 MetaMask 中重新勾选或切换账户">切换账户</button>
       </div>
     </div>
 
@@ -313,6 +314,7 @@
       // -------- DOM --------
       document.querySelectorAll('[data-currency]').forEach(el => { el.textContent = currency; });
       const connectBtn = document.getElementById('connectBtn');
+      const switchAccountBtn = document.getElementById('switchAccountBtn');
       const walletAddr = document.getElementById('walletAddr');
       const merchantInput = document.getElementById('merchantAddr');
       const foodAmountInput = document.getElementById('foodAmount');
@@ -340,10 +342,10 @@
       }
 
       // -------- WALLET --------
-      async function connectWallet() {
+      async function connectWallet(options) {
         connectBtn.disabled = true;
         try {
-          const connected = await orderUI.connect(window.ORDER_ABI);
+          const connected = await orderUI.connect(window.ORDER_ABI, options);
           currentAccount = connected.account;
           contract = connected.contract;
           orderUI.bindActions(contract, refreshAll);
@@ -665,6 +667,18 @@
         if (await connectWallet()) {
           refreshAll();
           startPolling();
+        }
+      });
+
+      switchAccountBtn.addEventListener('click', async function() {
+        switchAccountBtn.disabled = true;
+        try {
+          if (await connectWallet({ selectAccount: true })) {
+            refreshAll();
+            startPolling();
+          }
+        } finally {
+          switchAccountBtn.disabled = false;
         }
       });
 

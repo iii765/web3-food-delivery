@@ -88,4 +88,20 @@ describe("T0 前端", function () {
       for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
     }
   });
+
+  it("四端提供切换账户入口并防止重复绑定钱包与操作监听", () => {
+    const readFile = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
+    const uiSource = readFile("order-ui.js");
+    for (const token of ["wallet_requestPermissions", "listenersBound", "actionsBound"]) {
+      expect(uiSource).to.include(token);
+    }
+    for (const name of ["customer.html", "merchant.html", "rider.html"]) {
+      const html = readFile(name);
+      expect(html).to.include("switchAccountBtn");
+      for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
+    }
+    const adminHtml = readFile("admin.html");
+    expect(adminHtml).to.include("switchOwnerBtn");
+    for (const [, source] of adminHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
+  });
 });
