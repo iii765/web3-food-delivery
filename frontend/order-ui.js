@@ -27,7 +27,8 @@ const orderUI = (() => {
           await contract.disputeGracePeriod() === 259200n && await contract.riderStake() > 0n &&
           (await contract.getAvailableOrders(0, 0)).length === 0 &&
           await contract.pendingWithdrawals(zero) === 0n &&
-          (await contract.getCustomerOrdersPage(zero, 0, 0)).length === 0) return;
+          (await contract.getCustomerOrdersPage(zero, 0, 0)).length === 0 &&
+          await contract.acceptTimeout() > 0n) return;
     } catch (error) {
       if (!["BAD_DATA", "CALL_EXCEPTION"].includes(error.code)) throw error;
     }
@@ -108,13 +109,14 @@ const orderUI = (() => {
     }
     if (status > 3) return '';
     const delivered = status === 3;
-    const deadline = delivered ? order.deliveredAt + 86400n : order.deliveryDeadline;
-    const label = delivered ? '申诉截止' : '送达截止';
+    const pending = status === 0;
+    const deadline = delivered ? order.deliveredAt + 86400n : (pending ? order.acceptDeadline : order.deliveryDeadline);
+    const label = delivered ? '申诉截止' : (pending ? '接单截止' : '送达截止');
     let html = `<div class="order-meta">${label} ${date(deadline)}</div>`;
     if (now > deadline) {
       html += delivered ? button('settleUnconfirmed', '期满结算') : button('claimTimeoutRefund', '超时退款给顾客');
     }
-    if (status === 2 && role === 'rider' && now <= deadline) {
+    if (status === 2 && role === 'rider' && !order.selfDelivery && now <= deadline) {
       html += button('abandonOrder', '放弃配送（扣 50% 质押）');
     }
     if (status > 0 && now <= deadline) html += button('disputeOrder', '发起争议');

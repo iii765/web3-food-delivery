@@ -8,7 +8,8 @@ const foodConfig = {
       rpc: "http://127.0.0.1:8545",
       currency: "ETH",
       explorer: null,
-      contractAddress: "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+      contractAddress: "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      registryAddress: null
     },
     "10143": {
       chainId: 10143,
@@ -17,7 +18,8 @@ const foodConfig = {
       rpc: "https://testnet-rpc.monad.xyz",
       currency: "MON",
       explorer: "https://testnet.monadexplorer.com",
-      contractAddress: "0x200aC08Dc70453fDEafC5f3c17b31B1E09783149"
+      contractAddress: "0x200aC08Dc70453fDEafC5f3c17b31B1E09783149",
+      registryAddress: null
     }
   }
 };

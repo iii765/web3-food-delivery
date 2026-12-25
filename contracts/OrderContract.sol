@@ -3,14 +3,18 @@ pragma solidity ^0.8.24;
 
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
+interface IMerchantRegistry {
+    function isMerchantActive(address account) external view returns (bool);
+}
+
 /**
  * @title OrderContract
  * @notice Web3外卖平台核心订单合约
- * @dev 资金托管 → 商家接单 → 骑手配送 → 确认收货 → 自动分账
+ * @dev 资金托管 → 商家接单 → 骑手配送 / 商家自配送 → 确认收货 → 自动分账
  *
  * 分账规则：
  *   - 餐费：商家 90%，协议 10%
- *   - 配送费：骑手 90%，协议 10%
+ *   - 配送费：骑手 90%（商家自配送时归商家 90%），协议 10%
  */
 
 contract OrderContract is ReentrancyGuard {
@@ -21,7 +25,10 @@ contract OrderContract is ReentrancyGuard {
     uint256 public riderStake = 0.01 ether;
     uint256 public constant disputeGracePeriod = 72 hours;
     uint256 public constant RECEIPT_WINDOW = 24 hours;
+    uint256 public acceptTimeout = 15 minutes;
     uint256 public deliveryTimeout;
+    address public merchantRegistry;
+    bool public requireRegisteredMerchant;
     uint256 public orderCount;         // 总订单数
     uint256 public protocolFees;       // 累积协议费
     uint256 public constant MERCHANT_SHARE = 90; // 餐费中商家比例(%)
@@ -51,11 +58,13 @@ contract OrderContract is ReentrancyGuard {
         uint256 amount;         // 总金额(餐费 + 配送费，wei)
         uint256 timestamp;      // 下单时间
         OrderStatus status;
+        uint256 acceptDeadline;   // 接单截止时间（下单时锁定）
         uint256 deliveryDeadline; // 下单时锁定，不受后续改参数影响
         uint256 deliveredAt;
         uint256 lockedStake;
         uint256 compensation;
         uint256 disputedAt;
+        bool selfDelivery;        // 是否由商家自配送
         string disputeReason;
         string metadata;        // 订单详情IPFS hash / JSON string
     }
@@ -110,6 +119,10 @@ contract OrderContract is ReentrancyGuard {
     event OrderDelivered(uint256 indexed orderId);
     event OrderCompleted(uint256 indexed orderId, uint256 merchantAmount, uint256 riderAmount, uint256 protocolAmount);
     event DeliveryTimeoutUpdated(uint256 timeout);
+    event AcceptTimeoutUpdated(uint256 timeout);
+    event MerchantRegistryUpdated(address indexed registry);
+    event MerchantRegistrationRequirementUpdated(bool required);
+    event SelfDeliveryStarted(uint256 indexed orderId, address indexed merchant);
     event OrderTimedOut(uint256 indexed orderId, address indexed triggeredBy);
     event OrderCancelled(uint256 indexed orderId);
     event EvidenceSubmitted(uint256 indexed orderId, address indexed participant, string referenceText);
@@ -159,6 +172,28 @@ contract OrderContract is ReentrancyGuard {
         emit DeliveryTimeoutUpdated(timeout);
     }
 
+    function setAcceptTimeout(uint256 timeout) external onlyOwner {
+        require(timeout > 0 && timeout <= deliveryTimeout, "Invalid accept timeout");
+        acceptTimeout = timeout;
+        emit AcceptTimeoutUpdated(timeout);
+    }
+
+    function setMerchantRegistry(address registry) external onlyOwner {
+        if (registry == address(0)) {
+            require(!requireRegisteredMerchant, "Disable requirement first");
+        }
+        merchantRegistry = registry;
+        emit MerchantRegistryUpdated(registry);
+    }
+
+    function setRequireRegisteredMerchant(bool required) external onlyOwner {
+        if (required) {
+            require(merchantRegistry != address(0), "Registry not set");
+        }
+        requireRegisteredMerchant = required;
+        emit MerchantRegistrationRequirementUpdated(required);
+    }
+
     // 时间流逝不会自动发交易，退款被触发前也必须拦住过期履约操作。
     modifier withinDelivery(uint256 orderId) {
         require(block.timestamp <= orders[orderId].deliveryDeadline, "Delivery expired");
@@ -184,9 +219,13 @@ contract OrderContract is ReentrancyGuard {
         require(msg.value == _foodAmount + _deliveryFee, "Incorrect payment");
         require(_merchant != address(0), "Invalid merchant");
         require(_merchant != msg.sender, "Cannot order from yourself");
+        if (requireRegisteredMerchant) {
+            require(IMerchantRegistry(merchantRegistry).isMerchantActive(_merchant), "Merchant not active");
+        }
 
         orderCount++;
         uint256 orderId = orderCount;
+        uint256 effectiveAcceptTimeout = acceptTimeout <= deliveryTimeout ? acceptTimeout : deliveryTimeout;
 
         orders[orderId] = Order({
             id: orderId,
@@ -197,12 +236,14 @@ contract OrderContract is ReentrancyGuard {
             deliveryFee: _deliveryFee,
             amount: msg.value,
             timestamp: block.timestamp,
+            acceptDeadline: block.timestamp + effectiveAcceptTimeout,
             deliveryDeadline: block.timestamp + deliveryTimeout,
             status: OrderStatus.Pending,
             deliveredAt: 0,
             lockedStake: 0,
             compensation: 0,
             disputedAt: 0,
+            selfDelivery: false,
             disputeReason: "",
             metadata: _metadata
         });
@@ -223,11 +264,29 @@ contract OrderContract is ReentrancyGuard {
         inStatus(_orderId, OrderStatus.Pending)
         withinDelivery(_orderId)
     {
+        require(block.timestamp <= orders[_orderId].acceptDeadline, "Accept expired");
         orders[_orderId].status = OrderStatus.Accepted;
         _remove(pendingOrders[msg.sender], _orderId);
         merchantOrders[msg.sender].push(_orderId);
         _enqueue(availableOrders, _orderId);
         emit OrderAccepted(_orderId, msg.sender);
+    }
+
+    /**
+     * @notice 商家自配送（跳过骑手抢单与质押）
+     */
+    function startSelfDelivery(uint256 orderId)
+        external
+        onlyMerchant(orderId)
+        inStatus(orderId, OrderStatus.Accepted)
+        withinDelivery(orderId)
+    {
+        Order storage order = orders[orderId];
+        _remove(availableOrders, orderId);
+        order.selfDelivery = true;
+        order.rider = order.merchant;
+        order.status = OrderStatus.Delivering;
+        emit SelfDeliveryStarted(orderId, msg.sender);
     }
 
     /**
@@ -267,6 +326,7 @@ contract OrderContract is ReentrancyGuard {
         external nonReentrant inStatus(orderId, OrderStatus.Delivering) withinDelivery(orderId)
     {
         Order storage order = orders[orderId];
+        require(!order.selfDelivery, "Self-delivery cannot abandon");
         require(msg.sender == order.rider, "Only assigned rider");
         uint256 stake = order.lockedStake;
         uint256 penalty = _portion(stake, ABANDON_PENALTY * 100);
@@ -341,21 +401,24 @@ contract OrderContract is ReentrancyGuard {
             order.status == OrderStatus.Delivering,
             "Invalid order status"
         );
-        require(block.timestamp > order.deliveryDeadline, "Not timed out");
         if (order.status == OrderStatus.Pending) {
+            require(block.timestamp > order.acceptDeadline, "Not timed out");
             _remove(pendingOrders[order.merchant], orderId);
             merchantOrders[order.merchant].push(orderId);
-        } else if (order.status == OrderStatus.Accepted) {
-            _remove(availableOrders, orderId);
+        } else {
+            require(block.timestamp > order.deliveryDeadline, "Not timed out");
+            if (order.status == OrderStatus.Accepted) {
+                _remove(availableOrders, orderId);
+            }
         }
         emit OrderTimedOut(orderId, msg.sender);
         _cancelAndRefund(order);
     }
 
     function _cancelAndRefund(Order storage order) internal {
-        // 只有未送达超时从 Delivering 直接取消。争议即使全退，也不扣骑手质押。
+        // 只有未送达超时从 Delivering 直接取消且存在骑手质押时罚没。争议即使全退，也不扣骑手质押。
         uint256 stake = order.lockedStake;
-        bool slash = order.status == OrderStatus.Delivering;
+        bool slash = order.status == OrderStatus.Delivering && stake > 0;
         order.lockedStake = 0;
         if (slash) {
             order.compensation += stake;
@@ -451,7 +514,9 @@ contract OrderContract is ReentrancyGuard {
         uint256 deliveryLeft = order.deliveryFee - (refund - foodRefund);
         uint256 merchantAmount = _portion(order.foodAmount - foodRefund, MERCHANT_SHARE * 100);
         uint256 riderAmount;
-        if (order.rider == address(0)) {
+        if (order.selfDelivery) {
+            merchantAmount += _portion(deliveryLeft, RIDER_SHARE * 100);
+        } else if (order.rider == address(0)) {
             refund += deliveryLeft;
         } else {
             riderAmount = _portion(deliveryLeft, RIDER_SHARE * 100);
@@ -464,7 +529,7 @@ contract OrderContract is ReentrancyGuard {
         protocolFees += protocolAmount;
         emit OrderCompleted(order.id, merchantAmount, riderAmount, protocolAmount);
         _pay(order.merchant, merchantAmount);
-        _pay(order.rider, riderAmount + stake);
+        if (!order.selfDelivery) _pay(order.rider, riderAmount + stake);
         _pay(order.customer, refund);
     }
 

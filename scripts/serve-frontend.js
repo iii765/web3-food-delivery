@@ -27,17 +27,18 @@ function serve(req, res) {
   // 只提供合约接口和已锁定的浏览器库，避免四端重复维护 ABI。
   res.setHeader("Cache-Control", "no-store");
   if (requestPath === "/order-abi.js") {
-    const artifact = path.resolve(__dirname, "../artifacts/contracts/OrderContract.sol/OrderContract.json");
-    fs.readFile(artifact, "utf8", (error, data) => {
-      if (error) return res.writeHead(503).end("Run npx hardhat compile first");
-      try {
-        const { abi } = JSON.parse(data);
-        res.writeHead(200, { "Content-Type": types[".js"] });
-        res.end(`window.ORDER_ABI = ${JSON.stringify(abi)};`);
-      } catch {
-        res.writeHead(503).end("Invalid contract artifact");
-      }
-    });
+    const orderArtifact = path.resolve(__dirname, "../artifacts/contracts/OrderContract.sol/OrderContract.json");
+    const registryArtifact = path.resolve(__dirname, "../artifacts/contracts/MerchantRegistry.sol/MerchantRegistry.json");
+    try {
+      const orderAbi = JSON.parse(fs.readFileSync(orderArtifact, "utf8")).abi;
+      const registryAbi = fs.existsSync(registryArtifact)
+        ? JSON.parse(fs.readFileSync(registryArtifact, "utf8")).abi
+        : [];
+      res.writeHead(200, { "Content-Type": types[".js"] });
+      res.end(`window.ORDER_ABI = ${JSON.stringify(orderAbi)};\nwindow.REGISTRY_ABI = ${JSON.stringify(registryAbi)};`);
+    } catch {
+      res.writeHead(503).end("Run npx hardhat compile first");
+    }
     return;
   }
   if (requestPath === "/ethers.umd.min.js") {

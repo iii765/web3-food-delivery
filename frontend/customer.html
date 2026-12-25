@@ -424,6 +424,7 @@
           currentAccount = connected.account;
           contract = connected.contract;
           orderUI.bindActions(contract, refreshAll);
+          await loadOnChainStores();
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
@@ -480,7 +481,7 @@
             <div><span style="color:#888">餐费</span><br><span style="font-weight:600">${foodEth} ${currency}</span></div>
             <div><span style="color:#888">配送费</span><br><span style="font-weight:600">${deliveryEth} ${currency}</span></div>
             <div style="grid-column:span 2"><span style="color:#888">商家</span><br><span style="font-family:monospace;font-size:12px">${shortAddr(merchantAddr)}</span></div>
-            ${riderAddr !== ZERO_ADDR ? `<div style="grid-column:span 2"><span style="color:#888">骑手</span><br><span style="font-family:monospace;font-size:12px">${shortAddr(riderAddr)}</span></div>` : ''}
+            ${order.selfDelivery ? `<div style="grid-column:span 2"><span style="color:#888">配送方式</span><br>商家自配送</div>` : (riderAddr !== ZERO_ADDR ? `<div style="grid-column:span 2"><span style="color:#888">骑手</span><br><span style="font-family:monospace;font-size:12px">${shortAddr(riderAddr)}</span></div>` : '')}
             ${order.compensation > 0n ? `<div>已获质押赔付（订单款之外） ${ethers.formatEther(order.compensation)} ${currency}</div>` : ''}
             <div style="grid-column:span 2"><span style="color:#888">备注</span><br>${orderUI.note(order.metadata)}</div>
             <div style="grid-column:span 2"><span style="color:#888">状态</span><br><span class="status-badge status-${sName}">${sName}</span></div>
@@ -656,7 +657,7 @@
       };
 
       // -------- STOREFRONT --------
-      const stores = window.WEB3_FOOD_STORES.getStores(orderUI.network.chainId);
+      let stores = window.WEB3_FOOD_STORES.getStores(orderUI.network.chainId);
       const modeStorefrontBtn = document.getElementById('modeStorefront');
       const modeCustomBtn = document.getElementById('modeCustom');
       const storefrontPane = document.getElementById('storefrontPane');
@@ -788,6 +789,51 @@
       cartNoteInput.addEventListener('input', () => {
         if (orderMode === 'storefront') syncCartToForm();
       });
+
+      async function loadOnChainStores() {
+        const regAddr = orderUI.network.registryAddress;
+        if (!regAddr || !window.REGISTRY_ABI || window.REGISTRY_ABI.length === 0 || !contract) return;
+        try {
+          const registry = new ethers.Contract(regAddr, window.REGISTRY_ABI, contract.runner);
+          const addrs = await registry.getActiveMerchants(0, 20);
+          if (!addrs.length) return;
+          const records = await Promise.all(addrs.map(a => registry.getMerchant(a)));
+          const onChain = [];
+          for (const m of records) {
+            let items = [];
+            try {
+              const parsed = JSON.parse(m.menuURI);
+              if (Array.isArray(parsed)) {
+                items = parsed.map((item, idx) => ({
+                  id: item.id || `item-${idx}`,
+                  name: String(item.name || '未命名菜品'),
+                  desc: String(item.desc || ''),
+                  price: String(item.price || '0.001'),
+                }));
+              }
+            } catch {}
+            if (items.length > 0) {
+              onChain.push({
+                id: `chain-${m.account}`,
+                name: m.name,
+                icon: '🏪',
+                tag: m.category || '链上入驻商家',
+                deliveryFee: ethers.formatEther(m.defaultDeliveryFee),
+                merchantAddress: m.account,
+                items,
+              });
+            }
+          }
+          if (onChain.length > 0) {
+            stores = onChain;
+            activeStoreId = stores[0].id;
+            cart.clear();
+            renderStores();
+            renderMenu();
+            syncCartToForm();
+          }
+        } catch {}
+      }
 
       renderStores();
       renderMenu();

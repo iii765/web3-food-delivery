@@ -4,6 +4,7 @@ const path = require("node:path");
 function buildSite(outDir = path.resolve(__dirname, "..", "dist")) {
   const frontendDir = path.resolve(__dirname, "..", "frontend");
   const artifactPath = path.resolve(__dirname, "..", "artifacts/contracts/OrderContract.sol/OrderContract.json");
+  const registryPath = path.resolve(__dirname, "..", "artifacts/contracts/MerchantRegistry.sol/MerchantRegistry.json");
   const ethersBundle = path.resolve(path.dirname(require.resolve("ethers")), "../dist/ethers.umd.min.js");
 
   if (!fs.existsSync(artifactPath)) {
@@ -15,7 +16,14 @@ function buildSite(outDir = path.resolve(__dirname, "..", "dist")) {
   fs.cpSync(frontendDir, outDir, { recursive: true });
 
   const { abi } = JSON.parse(fs.readFileSync(artifactPath, "utf8"));
-  fs.writeFileSync(path.join(outDir, "order-abi.js"), `window.ORDER_ABI = ${JSON.stringify(abi)};\n`, "utf8");
+  const registryAbi = fs.existsSync(registryPath)
+    ? JSON.parse(fs.readFileSync(registryPath, "utf8")).abi
+    : [];
+  fs.writeFileSync(
+    path.join(outDir, "order-abi.js"),
+    `window.ORDER_ABI = ${JSON.stringify(abi)};\nwindow.REGISTRY_ABI = ${JSON.stringify(registryAbi)};\n`,
+    "utf8"
+  );
   fs.copyFileSync(ethersBundle, path.join(outDir, "ethers.umd.min.js"));
   fs.writeFileSync(path.join(outDir, ".nojekyll"), "", "utf8");
 

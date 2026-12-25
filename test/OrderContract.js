@@ -616,4 +616,104 @@ describe("OrderContract - Web3外卖平台", function () {
       expect(await contract.getCustomerOrders(customer.address)).to.deep.equal([1n, 2n, 3n, 4n]);
     });
   });
+
+  describe("F1 接单超时、商家注册校验与商家自配送", () => {
+    it("acceptTimeout 默认 15 分钟，仅管理员可改且校验上下界", async () => {
+      expect(await contract.acceptTimeout()).to.equal(900);
+      await expect(contract.connect(stranger).setAcceptTimeout(60)).to.be.revertedWith("Only owner");
+      await expect(contract.setAcceptTimeout(0)).to.be.revertedWith("Invalid accept timeout");
+      await expect(contract.setAcceptTimeout(7201)).to.be.revertedWith("Invalid accept timeout");
+      await expect(contract.setAcceptTimeout(600)).to.emit(contract, "AcceptTimeoutUpdated").withArgs(600);
+
+      await createOrder();
+      const order = await contract.getOrder(1);
+      expect(order.acceptDeadline - order.timestamp).to.equal(600n);
+
+      // 若后续配送时限小于当前 acceptTimeout，下单自动封顶
+      await contract.setDeliveryTimeout(300);
+      await createOrder();
+      const shortOrder = await contract.getOrder(2);
+      expect(shortOrder.acceptDeadline - shortOrder.timestamp).to.equal(300n);
+    });
+
+    it("接单超时（未到配送截止）禁止接单并允许第三方立即触发退款", async () => {
+      await createOrder();
+      const { acceptDeadline } = await contract.getOrder(1);
+      await ethers.provider.send("evm_setNextBlockTimestamp", [Number(acceptDeadline)]);
+      await expect(contract.claimTimeoutRefund(1)).to.be.revertedWith("Not timed out");
+
+      await ethers.provider.send("evm_setNextBlockTimestamp", [Number(acceptDeadline) + 1]);
+      await expect(contract.connect(merchant).acceptOrder(1)).to.be.revertedWith("Accept expired");
+
+      const tx = await contract.connect(stranger).claimTimeoutRefund(1);
+      await expect(tx).to.emit(contract, "OrderTimedOut").withArgs(1, stranger.address);
+      await expect(tx).to.changeEtherBalances([customer, contract], [ORDER_AMOUNT, -ORDER_AMOUNT]);
+      expect(await contract.getPendingOrders(merchant.address, 0, 10)).to.deep.equal([]);
+      expect(await contract.getMerchantOrders(merchant.address, 0, 10)).to.deep.equal([1n]);
+    });
+
+    it("开启商家注册强制校验后仅允许营业中的注册商家接新单", async () => {
+      await expect(contract.setRequireRegisteredMerchant(true)).to.be.revertedWith("Registry not set");
+      const registry = await ethers.deployContract("MerchantRegistry");
+      const regAddr = await registry.getAddress();
+      await expect(contract.setMerchantRegistry(regAddr))
+        .to.emit(contract, "MerchantRegistryUpdated").withArgs(regAddr);
+      await expect(contract.setRequireRegisteredMerchant(true))
+        .to.emit(contract, "MerchantRegistrationRequirementUpdated").withArgs(true);
+      await expect(contract.setMerchantRegistry(ethers.ZeroAddress))
+        .to.be.revertedWith("Disable requirement first");
+
+      await expect(createOrder()).to.be.revertedWith("Merchant not active");
+      await registry.connect(merchant).registerMerchant("川香小馆", "川菜", "简介", DELIVERY_FEE, '[{"name":"面","price":"0.09"}]');
+      await createOrder();
+      expect((await contract.getOrder(1)).status).to.equal(0);
+
+      await registry.connect(merchant).setMerchantActive(false);
+      await expect(createOrder()).to.be.revertedWith("Merchant not active");
+    });
+
+    it("商家自配送流程：移出抢单池、禁放弃、餐费与配送费合并按 90/10 结算", async () => {
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(1);
+      await expect(contract.connect(stranger).startSelfDelivery(1)).to.be.revertedWith("Only merchant");
+      await expect(contract.connect(merchant).startSelfDelivery(1))
+        .to.emit(contract, "SelfDeliveryStarted").withArgs(1, merchant.address);
+
+      const order = await contract.getOrder(1);
+      expect(order.selfDelivery).to.equal(true);
+      expect(order.rider).to.equal(merchant.address);
+      expect(order.status).to.equal(2);
+      expect(await contract.getAvailableOrders(0, 10)).to.deep.equal([]);
+      await expect(contract.connect(merchant).abandonOrder(1)).to.be.revertedWith("Self-delivery cannot abandon");
+
+      await contract.connect(merchant).confirmDelivery(1);
+      const tx = await contract.connect(customer).confirmReceipt(1);
+      const combinedMerchant = MERCHANT_AMOUNT + RIDER_AMOUNT;
+      await expect(tx).to.emit(contract, "OrderCompleted").withArgs(1, combinedMerchant, 0, PROTOCOL_AMOUNT);
+      await expect(tx).to.changeEtherBalance(merchant, combinedMerchant);
+      expect([...(await contract.settlements(1))]).to.deep.equal([combinedMerchant, 0n, PROTOCOL_AMOUNT, 0n]);
+      expect(await contract.protocolFees()).to.equal(PROTOCOL_AMOUNT);
+    });
+
+    it("商家自配送争议部分退款守恒，超时退款不触发 RiderSlashed", async () => {
+      // 场景 1：争议部分退款 3000 bps（30%）
+      await contract.connect(customer).createOrder(merchant.address, 101n, 9n, "self-dispute", { value: 110n });
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(merchant).startSelfDelivery(1);
+      await contract.connect(customer).disputeOrder(1, "少一份配菜");
+      const rTx = await contract.connect(owner).resolveDispute(1, 3000);
+      await expect(rTx).to.changeEtherBalances([customer, merchant], [33n, 68n]);
+      expect([...(await contract.settlements(1))]).to.deep.equal([68n, 0n, 9n, 33n]);
+      expect(await contract.protocolFees()).to.equal(9n);
+
+      // 场景 2：自配送超时退款，不发出 RiderSlashed
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(2);
+      await contract.connect(merchant).startSelfDelivery(2);
+      await ethers.provider.send("evm_increaseTime", [7201]);
+      const tTx = await contract.connect(stranger).claimTimeoutRefund(2);
+      await expect(tTx).to.not.emit(contract, "RiderSlashed");
+      await expect(tTx).to.changeEtherBalance(customer, ORDER_AMOUNT);
+    });
+  });
 });
