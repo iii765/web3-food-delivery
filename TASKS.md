@@ -187,3 +187,5 @@
 | T5 文档统一 | 并入 T0 | fix/t0-project-baseline | `bc5a31b`、`94a848e` | 23 passing |
 | T6 Monad 验证 | 全部完成（脚本 5 步 + 真实 MetaMask 四端 + `withdrawFees`） | feat/stage2-frontend-polish | `44b805a`（含本轮归档提交） | 56 passing + Monad 10143 实链全流程验收通过 |
 | 里程碑 B · v2 安全升级 | 已完成并部署 Monad Testnet（`0x200a...3149`） | feat/v2-contract-security | `cc926d8`（含部署归档提交） | 63 passing + Monad 10143 v2 实链与新接口验收通过 |
+| 里程碑 C · 店铺菜单点餐 UI | 已完成并合并 `main` | feat/c-storefront-ui | `b29be12` | 64 passing |
+| 里程碑 D · GitHub Pages 公网部署 | 已配置工作流并发布至 `https://iii765.github.io/web3-food-delivery/` | feat/d-github-pages | 本轮提交 | 65 passing + Actions 自动部署 |

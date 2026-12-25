@@ -2,7 +2,9 @@
 const orderUI = (() => {
   const networks = window.WEB3_FOOD_CONFIG.networks;
   const chain = new URLSearchParams(location.search).get("chain");
-  const network = Object.hasOwn(networks, chain) ? networks[chain] : networks["31337"];
+  const isLocalHost = !location.hostname || location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  const defaultChain = isLocalHost ? "31337" : "10143";
+  const network = Object.hasOwn(networks, chain) ? networks[chain] : networks[defaultChain];
 
   function bindNetworks() {
     for (const button of document.querySelectorAll("[data-chainid]")) {

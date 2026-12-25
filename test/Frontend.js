@@ -172,4 +172,36 @@ describe("T0 前端", function () {
       expect(readFile(name)).to.include('href="admin.html"');
     }
   });
+
+  it("公网默认选择 Monad Testnet，buildSite 输出完整静态站点", async () => {
+    const os = require("node:os");
+    const path = require("node:path");
+    const source = fs.readFileSync(require.resolve("../frontend/order-ui"), "utf8");
+    const loadAtHost = hostname => vm.runInNewContext(source + "\norderUI", {
+      window: { WEB3_FOOD_CONFIG: require("../frontend/config") },
+      location: { search: "", hostname },
+      URLSearchParams,
+    });
+    expect(loadAtHost("iii765.github.io").network.chainId).to.equal(10143);
+    expect(loadAtHost("iii765.github.io").network.currency).to.equal("MON");
+    expect(loadAtHost("127.0.0.1").network.chainId).to.equal(31337);
+    expect(loadAtHost("127.0.0.1").network.currency).to.equal("ETH");
+
+    const { buildSite } = require("../scripts/build-site");
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "web3-food-site-"));
+    try {
+      const files = buildSite(tmpDir);
+      for (const required of [
+        "index.html", "customer.html", "merchant.html", "rider.html", "admin.html",
+        "config.js", "order-ui.js", "stores.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
+      ]) {
+        expect(files).to.include(required);
+      }
+      const abiContext = { window: {} };
+      vm.runInNewContext(fs.readFileSync(path.join(tmpDir, "order-abi.js"), "utf8"), abiContext);
+      expect(abiContext.window.ORDER_ABI).to.deep.equal((await artifacts.readArtifact("OrderContract")).abi);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
