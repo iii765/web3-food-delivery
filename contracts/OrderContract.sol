@@ -7,6 +7,14 @@ interface IMerchantRegistry {
     function isMerchantActive(address account) external view returns (bool);
 }
 
+interface IReputationRegistry {
+    function recordAccepted(address merchant) external;
+    function recordCompleted(address merchant, address rider, bool selfDelivery) external;
+    function recordTimeout(address merchant, address rider, bool selfDelivery) external;
+    function recordDisputed(address merchant, address rider, bool selfDelivery) external;
+    function recordAbandoned(address rider) external;
+}
+
 /**
  * @title OrderContract
  * @notice Web3外卖平台核心订单合约
@@ -28,6 +36,7 @@ contract OrderContract is ReentrancyGuard {
     uint256 public acceptTimeout = 15 minutes;
     uint256 public deliveryTimeout;
     address public merchantRegistry;
+    address public reputationRegistry;
     bool public requireRegisteredMerchant;
     uint256 public orderCount;         // 总订单数
     uint256 public protocolFees;       // 累积协议费
@@ -121,6 +130,7 @@ contract OrderContract is ReentrancyGuard {
     event DeliveryTimeoutUpdated(uint256 timeout);
     event AcceptTimeoutUpdated(uint256 timeout);
     event MerchantRegistryUpdated(address indexed registry);
+    event ReputationRegistryUpdated(address indexed registry);
     event MerchantRegistrationRequirementUpdated(bool required);
     event SelfDeliveryStarted(uint256 indexed orderId, address indexed merchant);
     event OrderTimedOut(uint256 indexed orderId, address indexed triggeredBy);
@@ -184,6 +194,11 @@ contract OrderContract is ReentrancyGuard {
         }
         merchantRegistry = registry;
         emit MerchantRegistryUpdated(registry);
+    }
+
+    function setReputationRegistry(address registry) external onlyOwner {
+        reputationRegistry = registry;
+        emit ReputationRegistryUpdated(registry);
     }
 
     function setRequireRegisteredMerchant(bool required) external onlyOwner {
@@ -269,6 +284,9 @@ contract OrderContract is ReentrancyGuard {
         _remove(pendingOrders[msg.sender], _orderId);
         merchantOrders[msg.sender].push(_orderId);
         _enqueue(availableOrders, _orderId);
+        if (reputationRegistry != address(0)) {
+            IReputationRegistry(reputationRegistry).recordAccepted(msg.sender);
+        }
         emit OrderAccepted(_orderId, msg.sender);
     }
 
@@ -337,6 +355,9 @@ contract OrderContract is ReentrancyGuard {
         _enqueue(availableOrders, orderId);
         emit RiderSlashed(orderId, msg.sender, penalty);
         emit RiderAbandoned(orderId, msg.sender, stake - penalty);
+        if (reputationRegistry != address(0)) {
+            IReputationRegistry(reputationRegistry).recordAbandoned(msg.sender);
+        }
         _pay(order.customer, penalty);
         _pay(msg.sender, stake - penalty);
     }
@@ -412,6 +433,9 @@ contract OrderContract is ReentrancyGuard {
             }
         }
         emit OrderTimedOut(orderId, msg.sender);
+        if (reputationRegistry != address(0)) {
+            IReputationRegistry(reputationRegistry).recordTimeout(order.merchant, order.rider, order.selfDelivery);
+        }
         _cancelAndRefund(order);
     }
 
@@ -462,6 +486,9 @@ contract OrderContract is ReentrancyGuard {
         order.disputedAt = block.timestamp;
         order.disputeReason = _reason;
         order.status = OrderStatus.Disputed;
+        if (reputationRegistry != address(0)) {
+            IReputationRegistry(reputationRegistry).recordDisputed(order.merchant, order.rider, order.selfDelivery);
+        }
         emit OrderDisputed(_orderId, _reason);
     }
 
@@ -527,6 +554,9 @@ contract OrderContract is ReentrancyGuard {
         uint256 stake = order.lockedStake;
         order.lockedStake = 0;
         protocolFees += protocolAmount;
+        if (reputationRegistry != address(0)) {
+            IReputationRegistry(reputationRegistry).recordCompleted(order.merchant, order.rider, order.selfDelivery);
+        }
         emit OrderCompleted(order.id, merchantAmount, riderAmount, protocolAmount);
         _pay(order.merchant, merchantAmount);
         if (!order.selfDelivery) _pay(order.rider, riderAmount + stake);
@@ -569,6 +599,14 @@ contract OrderContract is ReentrancyGuard {
 
     function getOrder(uint256 _orderId) external view returns (Order memory) {
         return orders[_orderId];
+    }
+
+    function getOrderParticipants(uint256 orderId)
+        external view
+        returns (address customer, address merchant, address rider, uint8 status, bool selfDelivery)
+    {
+        Order storage o = orders[orderId];
+        return (o.customer, o.merchant, o.rider, uint8(o.status), o.selfDelivery);
     }
 
     function getCustomerOrders(address _customer) external view returns (uint256[] memory) {

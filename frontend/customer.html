@@ -382,6 +382,8 @@
 
       // -------- STATE --------
       let contract;
+      let reputationContract = null;
+      const merchantRatings = new Map();
       let currentAccount = null;
       let pollTimer = null;
       let currentDisplayOrderId = null;
@@ -424,7 +426,11 @@
           currentAccount = connected.account;
           contract = connected.contract;
           orderUI.bindActions(contract, refreshAll);
+          if (orderUI.network.reputationAddress && window.REPUTATION_ABI && window.REPUTATION_ABI.length > 0) {
+            reputationContract = new ethers.Contract(orderUI.network.reputationAddress, window.REPUTATION_ABI, contract.runner);
+          }
           await loadOnChainStores();
+          await loadMerchantRatings();
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
@@ -444,7 +450,7 @@
         return STATUS_NAMES[s] || 'Unknown';
       }
 
-      function renderSingleOrder(order, now, settlement) {
+      function renderSingleOrder(order, now, settlement, reviews) {
         const status = Number(order.status);
         const sName = getStatusName(status);
         const isCustomer = currentAccount && order.customer.toLowerCase() === currentAccount;
@@ -519,7 +525,40 @@
           `;
         }
 
-        return stepHtml + detailsHtml + actionsHtml + splitHtml;
+        let reviewHtml = '';
+        if (status === 4 && isCustomer && reputationContract) {
+          const mr = reviews?.merchantReview;
+          const rr = reviews?.riderReview;
+          const hasRider = !order.selfDelivery && riderAddr !== ZERO_ADDR;
+          if (mr && mr.exists) {
+            reviewHtml = `
+              <div class="split-display" style="margin-top:10px">
+                <div class="split-title">我的评价</div>
+                <div style="font-size:13px;line-height:1.6">
+                  商家：${'⭐'.repeat(Number(mr.score))} (${Number(mr.score)}/5) ${mr.comment ? '· ' + orderUI.note(mr.comment) : ''}
+                  ${hasRider && rr?.exists ? `<br>骑手：${'⭐'.repeat(Number(rr.score))} (${Number(rr.score)}/5) ${rr.comment ? '· ' + orderUI.note(rr.comment) : ''}` : ''}
+                </div>
+              </div>
+            `;
+          } else {
+            reviewHtml = `
+              <div class="split-display" style="margin-top:10px">
+                <div class="split-title">评价本单（公开上链）</div>
+                <div style="display:flex;flex-direction:column;gap:6px;font-size:12.5px">
+                  <label>商家评分 <select id="rateMerchantScore" style="background:#181818;color:#fff;border:1px solid #333;padding:4px 6px;border-radius:6px"><option value="5">5 星</option><option value="4">4 星</option><option value="3">3 星</option><option value="2">2 星</option><option value="1">1 星</option></select></label>
+                  <input id="rateMerchantComment" placeholder="商家短评（可选）" style="background:#181818;color:#fff;border:1px solid #333;padding:6px 8px;border-radius:6px">
+                  ${hasRider ? `
+                    <label>骑手评分 <select id="rateRiderScore" style="background:#181818;color:#fff;border:1px solid #333;padding:4px 6px;border-radius:6px"><option value="5">5 星</option><option value="4">4 星</option><option value="3">3 星</option><option value="2">2 星</option><option value="1">1 星</option></select></label>
+                    <input id="rateRiderComment" placeholder="骑手短评（可选）" style="background:#181818;color:#fff;border:1px solid #333;padding:6px 8px;border-radius:6px">
+                  ` : ''}
+                  <button type="button" class="btn btn-sm btn-success" onclick="window.submitOrderReview('${order.id}', ${hasRider})">提交评价</button>
+                </div>
+              </div>
+            `;
+          }
+        }
+
+        return stepHtml + detailsHtml + actionsHtml + splitHtml + reviewHtml;
       }
 
       // -------- LOAD CURRENT ORDER --------
@@ -536,6 +575,10 @@
           const now = BigInt(block.timestamp);
           const order = await contract.getOrder(orderId, { blockTag });
           const settlement = [4n, 5n].includes(order.status) ? await contract.settlements(orderId, { blockTag }) : null;
+          let reviews = null;
+          if (order.status === 4n && reputationContract) {
+            try { reviews = await reputationContract.getOrderReviews(orderId, { blockTag }); } catch {}
+          }
           if (request !== detailRequest) return;
           if (!order || order.customer.toLowerCase() !== currentAccount) {
             currentOrderCard.classList.add('hidden');
@@ -543,7 +586,7 @@
             return;
           }
           currentOrderCard.classList.remove('hidden');
-          currentOrderInfo.innerHTML = renderSingleOrder(order, now, settlement);
+          currentOrderInfo.innerHTML = renderSingleOrder(order, now, settlement, reviews);
         } catch (e) {
           if (request !== detailRequest) return;
           currentOrderCard.classList.add('hidden');
@@ -725,14 +768,21 @@
       }
 
       function renderStores() {
-        storeStrip.innerHTML = stores.map(s => `
+        storeStrip.innerHTML = stores.map(s => {
+          const rating = merchantRatings.get(s.merchantAddress.toLowerCase());
+          const ratingBadge = rating && rating.count > 0
+            ? `<div style="font-size:11px;color:#ffd54f;margin-top:2px">⭐ ${(rating.avgX100 / 100).toFixed(2)} (${rating.count}评)</div>`
+            : '';
+          return `
           <button type="button" class="store-card ${s.id === activeStoreId ? 'active' : ''}" data-store="${s.id}">
             <div style="font-size:20px">${s.icon}</div>
             <div class="s-name">${s.name}</div>
             <div class="s-tag">${s.tag}</div>
+            ${ratingBadge}
             <div class="s-fee">配送 ${s.deliveryFee} ${currency}</div>
           </button>
-        `).join('');
+        `;
+        }).join('');
         storeStrip.querySelectorAll('button[data-store]').forEach(btn => {
           btn.onclick = () => {
             if (btn.dataset.store === activeStoreId) return;
@@ -834,6 +884,35 @@
           }
         } catch {}
       }
+
+      async function loadMerchantRatings() {
+        if (!reputationContract) return;
+        const unique = [...new Set(stores.map(s => s.merchantAddress))];
+        await Promise.all(unique.map(async addr => {
+          try {
+            const [avgX100, count] = await reputationContract.getMerchantAverageRating(addr);
+            merchantRatings.set(addr.toLowerCase(), { avgX100: Number(avgX100), count: Number(count) });
+          } catch {}
+        }));
+        renderStores();
+      }
+
+      window.submitOrderReview = async function(orderId, hasRider) {
+        if (!reputationContract) return;
+        const mScore = Number(document.getElementById('rateMerchantScore')?.value || 0);
+        const mComment = document.getElementById('rateMerchantComment')?.value?.trim() || '';
+        const rScore = hasRider ? Number(document.getElementById('rateRiderScore')?.value || 0) : 0;
+        const rComment = hasRider ? (document.getElementById('rateRiderComment')?.value?.trim() || '') : '';
+        try {
+          const tx = await reputationContract.rateOrder(orderId, mScore, mComment, rScore, rComment);
+          await tx.wait();
+          await loadMerchantRatings();
+          await loadCurrentOrder(orderId);
+          alert(`评价已上链，交易：${tx.hash.slice(0, 10)}...`);
+        } catch (e) {
+          alert(friendlyError(e));
+        }
+      };
 
       renderStores();
       renderMenu();

@@ -165,6 +165,9 @@
     <!-- Pending Withdrawal Banner -->
     <div class="card hidden" id="withdrawalBanner"></div>
 
+    <!-- Reputation Summary -->
+    <div class="card hidden" id="reputationCard" style="font-size:13px;color:#ccc"></div>
+
     <!-- Merchant Registry Card -->
     <div class="card hidden" id="registryCard">
       <div class="card-title" style="background-image:linear-gradient(90deg,#FF9800,#FF9800);">
@@ -236,6 +239,7 @@
 
       let contract;
       let registryContract = null;
+      let reputationContract = null;
       let currentMerchantRegistered = false;
       let currentMerchantActive = false;
       let currentAccount = null;
@@ -276,6 +280,10 @@
             registryContract = new ethers.Contract(orderUI.network.registryAddress, window.REGISTRY_ABI, contract.runner);
             document.getElementById('registryCard').classList.remove('hidden');
             await loadMerchantProfile();
+          }
+          if (orderUI.network.reputationAddress && window.REPUTATION_ABI && window.REPUTATION_ABI.length > 0) {
+            reputationContract = new ethers.Contract(orderUI.network.reputationAddress, window.REPUTATION_ABI, contract.runner);
+            await loadMerchantReputation();
           }
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
@@ -414,6 +422,17 @@
             loadAllOrders();
           }
         }
+      }
+
+      async function loadMerchantReputation() {
+        if (!reputationContract || !currentAccount) return;
+        try {
+          const s = await reputationContract.getMerchantStats(currentAccount);
+          const avg = s.ratingCount > 0n ? (Number(s.ratingSum) / Number(s.ratingCount)).toFixed(2) : '暂无';
+          const el = document.getElementById('reputationCard');
+          el.classList.remove('hidden');
+          el.textContent = `信誉统计 · 接单 ${s.acceptedCount} · 完成 ${s.completedCount} · 超时 ${s.timeoutCount} · 争议 ${s.disputeCount} · 评分 ${avg} (${s.ratingCount}评)`;
+        } catch {}
       }
 
       async function loadMerchantProfile() {

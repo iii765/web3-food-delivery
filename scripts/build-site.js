@@ -5,6 +5,7 @@ function buildSite(outDir = path.resolve(__dirname, "..", "dist")) {
   const frontendDir = path.resolve(__dirname, "..", "frontend");
   const artifactPath = path.resolve(__dirname, "..", "artifacts/contracts/OrderContract.sol/OrderContract.json");
   const registryPath = path.resolve(__dirname, "..", "artifacts/contracts/MerchantRegistry.sol/MerchantRegistry.json");
+  const reputationPath = path.resolve(__dirname, "..", "artifacts/contracts/ReputationRegistry.sol/ReputationRegistry.json");
   const ethersBundle = path.resolve(path.dirname(require.resolve("ethers")), "../dist/ethers.umd.min.js");
 
   if (!fs.existsSync(artifactPath)) {
@@ -19,9 +20,12 @@ function buildSite(outDir = path.resolve(__dirname, "..", "dist")) {
   const registryAbi = fs.existsSync(registryPath)
     ? JSON.parse(fs.readFileSync(registryPath, "utf8")).abi
     : [];
+  const reputationAbi = fs.existsSync(reputationPath)
+    ? JSON.parse(fs.readFileSync(reputationPath, "utf8")).abi
+    : [];
   fs.writeFileSync(
     path.join(outDir, "order-abi.js"),
-    `window.ORDER_ABI = ${JSON.stringify(abi)};\nwindow.REGISTRY_ABI = ${JSON.stringify(registryAbi)};\n`,
+    `window.ORDER_ABI = ${JSON.stringify(abi)};\nwindow.REGISTRY_ABI = ${JSON.stringify(registryAbi)};\nwindow.REPUTATION_ABI = ${JSON.stringify(reputationAbi)};\n`,
     "utf8"
   );
   fs.copyFileSync(ethersBundle, path.join(outDir, "ethers.umd.min.js"));

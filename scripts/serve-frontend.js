@@ -29,13 +29,17 @@ function serve(req, res) {
   if (requestPath === "/order-abi.js") {
     const orderArtifact = path.resolve(__dirname, "../artifacts/contracts/OrderContract.sol/OrderContract.json");
     const registryArtifact = path.resolve(__dirname, "../artifacts/contracts/MerchantRegistry.sol/MerchantRegistry.json");
+    const reputationArtifact = path.resolve(__dirname, "../artifacts/contracts/ReputationRegistry.sol/ReputationRegistry.json");
     try {
       const orderAbi = JSON.parse(fs.readFileSync(orderArtifact, "utf8")).abi;
       const registryAbi = fs.existsSync(registryArtifact)
         ? JSON.parse(fs.readFileSync(registryArtifact, "utf8")).abi
         : [];
+      const reputationAbi = fs.existsSync(reputationArtifact)
+        ? JSON.parse(fs.readFileSync(reputationArtifact, "utf8")).abi
+        : [];
       res.writeHead(200, { "Content-Type": types[".js"] });
-      res.end(`window.ORDER_ABI = ${JSON.stringify(orderAbi)};\nwindow.REGISTRY_ABI = ${JSON.stringify(registryAbi)};`);
+      res.end(`window.ORDER_ABI = ${JSON.stringify(orderAbi)};\nwindow.REGISTRY_ABI = ${JSON.stringify(registryAbi)};\nwindow.REPUTATION_ABI = ${JSON.stringify(reputationAbi)};`);
     } catch {
       res.writeHead(503).end("Run npx hardhat compile first");
     }

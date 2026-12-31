@@ -149,6 +149,7 @@
     </div>
 
     <div class="card hidden" id="withdrawalBanner"></div>
+    <div class="card hidden" id="reputationCard" style="font-size:13px;color:#ccc"></div>
 
     <div class="card">
       <div class="card-title" style="background-image:linear-gradient(90deg,#2196F3,#2196F3);">
@@ -201,6 +202,7 @@
       const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
       let contract;
+      let reputationContract = null;
       let currentAccount = null;
       let pollTimer = null;
 
@@ -235,6 +237,10 @@
           currentAccount = connected.account;
           contract = connected.contract;
           orderUI.bindActions(contract, loadAllOrders);
+          if (orderUI.network.reputationAddress && window.REPUTATION_ABI && window.REPUTATION_ABI.length > 0) {
+            reputationContract = new ethers.Contract(orderUI.network.reputationAddress, window.REPUTATION_ABI, contract.runner);
+            await loadRiderReputation();
+          }
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
@@ -246,6 +252,17 @@
           alert('连接钱包失败：' + (error.shortMessage || error.message));
           return false;
         }
+      }
+
+      async function loadRiderReputation() {
+        if (!reputationContract || !currentAccount) return;
+        try {
+          const s = await reputationContract.getRiderStats(currentAccount);
+          const avg = s.ratingCount > 0n ? (Number(s.ratingSum) / Number(s.ratingCount)).toFixed(2) : '暂无';
+          const el = document.getElementById('reputationCard');
+          el.classList.remove('hidden');
+          el.textContent = `信誉统计 · 完成 ${s.completedCount} · 放弃 ${s.abandonedCount} · 超时 ${s.timeoutCount} · 争议 ${s.disputeCount} · 评分 ${avg} (${s.ratingCount}评)`;
+        } catch {}
       }
 
       const queuePage = orderUI.pager('queuePager', '可抢单', loadAllOrders);

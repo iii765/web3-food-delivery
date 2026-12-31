@@ -716,4 +716,62 @@ describe("OrderContract - Web3外卖平台", function () {
       await expect(tTx).to.changeEtherBalance(customer, ORDER_AMOUNT);
     });
   });
+
+  describe("F2 链上信誉统计与订单评价", () => {
+    it("自动记录接单/完成/放弃/超时/争议，且主动取消不记超时", async () => {
+      const reputation = await ethers.deployContract("ReputationRegistry");
+      const repAddr = await reputation.getAddress();
+      await reputation.setOrderContract(await contract.getAddress());
+      await expect(contract.setReputationRegistry(repAddr))
+        .to.emit(contract, "ReputationRegistryUpdated").withArgs(repAddr);
+
+      // #1 正常完成 + 放弃重抢 + 评分
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      await contract.connect(rider).abandonOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      await contract.connect(rider).confirmDelivery(1);
+      await contract.connect(customer).confirmReceipt(1);
+      await reputation.connect(customer).rateOrder(1, 5, "香", 5, "快");
+
+      // #2 顾客主动取消（不应计入超时）
+      await createOrder();
+      await contract.connect(customer).cancelOrder(2);
+
+      // #3 接单超时（计商家超时，不计骑手超时）
+      await createOrder();
+      await ethers.provider.send("evm_increaseTime", [901]);
+      await contract.connect(stranger).claimTimeoutRefund(3);
+
+      // #4 配送争议
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(4);
+      await contract.connect(rider).claimOrder(4, { value: STAKE });
+      await contract.connect(customer).disputeOrder(4, "破损");
+
+      // #5 商家自配送超时（计商家超时，不计骑手超时）
+      await createOrder();
+      await contract.connect(merchant).acceptOrder(5);
+      await contract.connect(merchant).startSelfDelivery(5);
+      await ethers.provider.send("evm_increaseTime", [7201]);
+      await contract.connect(stranger).claimTimeoutRefund(5);
+
+      const mStats = await reputation.getMerchantStats(merchant.address);
+      expect(mStats.acceptedCount).to.equal(3n);
+      expect(mStats.completedCount).to.equal(1n);
+      expect(mStats.timeoutCount).to.equal(2n);
+      expect(mStats.disputeCount).to.equal(1n);
+      expect(mStats.ratingSum).to.equal(5n);
+      expect(mStats.ratingCount).to.equal(1n);
+
+      const rStats = await reputation.getRiderStats(rider.address);
+      expect(rStats.completedCount).to.equal(1n);
+      expect(rStats.abandonedCount).to.equal(1n);
+      expect(rStats.timeoutCount).to.equal(0n);
+      expect(rStats.disputeCount).to.equal(1n);
+      expect(rStats.ratingSum).to.equal(5n);
+      expect(rStats.ratingCount).to.equal(1n);
+    });
+  });
 });

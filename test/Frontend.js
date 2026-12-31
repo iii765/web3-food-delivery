@@ -206,12 +206,25 @@ describe("T0 前端", function () {
       vm.runInNewContext(fs.readFileSync(path.join(tmpDir, "order-abi.js"), "utf8"), abiContext);
       expect(abiContext.window.ORDER_ABI).to.deep.equal((await artifacts.readArtifact("OrderContract")).abi);
       expect(abiContext.window.REGISTRY_ABI).to.deep.equal((await artifacts.readArtifact("MerchantRegistry")).abi);
+      expect(abiContext.window.REPUTATION_ABI).to.deep.equal((await artifacts.readArtifact("ReputationRegistry")).abi);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-    const merchantHtml = fs.readFileSync(require.resolve("../frontend/merchant.html"), "utf8");
-    for (const token of ["startSelfDelivery", "registerMerchant", "setMerchantActive"]) {
+    const readFile = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
+    const merchantHtml = readFile("merchant.html");
+    for (const token of ["startSelfDelivery", "registerMerchant", "setMerchantActive", "reputationCard", "getMerchantStats"]) {
       expect(merchantHtml).to.include(token);
+    }
+    const customerHtml = readFile("customer.html");
+    for (const token of ["rateOrder", "getOrderReviews", "getMerchantAverageRating"]) {
+      expect(customerHtml).to.include(token);
+    }
+    const riderHtml = readFile("rider.html");
+    for (const token of ["reputationCard", "getRiderStats"]) {
+      expect(riderHtml).to.include(token);
+    }
+    for (const name of ["customer.html", "merchant.html", "rider.html"]) {
+      for (const [, source] of readFile(name).matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
     }
   });
 });
