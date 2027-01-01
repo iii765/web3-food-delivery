@@ -9,6 +9,7 @@
   <script src="./stores.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./order-ui.js"></script>
+  <script src="./privacy.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -293,6 +294,14 @@
     <!-- Pending Withdrawal Banner -->
     <div class="card hidden" id="withdrawalBanner"></div>
 
+    <!-- Privacy Key Banner -->
+    <div class="card hidden" id="privacyKeyCard">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px">
+        <span id="privacyKeyStatus">🔒 隐私密钥未检查</span>
+        <button type="button" class="btn btn-sm btn-outline" id="registerPrivacyKeyBtn">生成并注册隐私公钥</button>
+      </div>
+    </div>
+
     <!-- Create Order -->
     <div class="card">
       <div class="card-title" style="background-image:linear-gradient(90deg,#4CAF50,#4CAF50);">创建新订单</div>
@@ -332,6 +341,12 @@
           <label class="form-label">菜品备注（公开上链，请勿填写地址或电话）</label>
           <textarea class="form-input" id="orderMetadata" placeholder="例：1份宫保鸡丁 + 1份米饭" rows="2"></textarea>
         </div>
+      </div>
+      <div class="form-group" id="encryptedDeliveryGroup">
+        <label class="form-label">🔒 加密配送地址（可选，端到端加密后存独立合约，不公开明文）</label>
+        <input class="form-input" id="deliveryAddressInput" placeholder="例：望京SOHO T1 1208" />
+        <label class="form-label" style="margin-top:8px">🔒 加密联系电话（可选）</label>
+        <input class="form-input" id="deliveryPhoneInput" placeholder="例：13800138000" />
       </div>
       <div class="form-group hidden" id="paymentTokenGroup">
         <label class="form-label">支付币种（骑手质押统一使用原生币 <span data-currency></span>）</label>
@@ -387,6 +402,8 @@
       // -------- STATE --------
       let contract;
       let reputationContract = null;
+      let vaultContract = null;
+      const decryptedDeliveryCache = new Map();
       const merchantRatings = new Map();
       let currentAccount = null;
       let pollTimer = null;
@@ -432,6 +449,11 @@
           orderUI.bindActions(contract, refreshAll);
           if (orderUI.network.reputationAddress && window.REPUTATION_ABI && window.REPUTATION_ABI.length > 0) {
             reputationContract = new ethers.Contract(orderUI.network.reputationAddress, window.REPUTATION_ABI, contract.runner);
+          }
+          if (orderUI.network.vaultAddress && window.VAULT_ABI && window.VAULT_ABI.length > 0) {
+            vaultContract = new ethers.Contract(orderUI.network.vaultAddress, window.VAULT_ABI, contract.runner);
+            document.getElementById('privacyKeyCard').classList.remove('hidden');
+            await syncPrivacyKeyStatus();
           }
           await loadOnChainStores();
           await loadMerchantRatings();
@@ -563,7 +585,25 @@
           }
         }
 
-        return stepHtml + detailsHtml + actionsHtml + splitHtml + reviewHtml;
+        let privacyHtml = '';
+        if (vaultContract && isCustomer) {
+          const cached = decryptedDeliveryCache.get(String(order.id));
+          const cachedText = cached
+            ? `<div style="margin-top:6px;font-size:12.5px;color:#a5d6a7">地址：${orderUI.note(cached.address)} · 电话：${orderUI.note(cached.phone)}</div>`
+            : '';
+          privacyHtml = `
+            <div class="split-display" style="margin-top:10px">
+              <div class="split-title">🔒 加密配送信息</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm btn-outline" onclick="window.decryptDeliveryInfoAction('${order.id}')">解密查看</button>
+                ${status === 2 && !order.selfDelivery && riderAddr !== ZERO_ADDR ? `<button type="button" class="btn btn-sm btn-outline" onclick="window.shareDeliveryKeyWithRider('${order.id}', '${riderAddr}')">授权骑手查看</button>` : ''}
+              </div>
+              <div id="deliveryInfoBox-${order.id}">${cachedText}</div>
+            </div>
+          `;
+        }
+
+        return stepHtml + detailsHtml + actionsHtml + privacyHtml + splitHtml + reviewHtml;
       }
 
       // -------- LOAD CURRENT ORDER --------
@@ -933,6 +973,101 @@
           configuredTokens.map(t => `<option value="${t.address}">${t.symbol || 'ERC20'}（${Number(t.decimals ?? 18)} 位小数）</option>`).join('');
       }
 
+      const deliveryAddressInput = document.getElementById('deliveryAddressInput');
+      const deliveryPhoneInput = document.getElementById('deliveryPhoneInput');
+
+      async function syncPrivacyKeyStatus() {
+        const statusEl = document.getElementById('privacyKeyStatus');
+        const btn = document.getElementById('registerPrivacyKeyBtn');
+        if (!vaultContract || !currentAccount || !statusEl) return;
+        const local = window.WEB3_FOOD_PRIVACY.loadStoredKey(orderUI.network.chainId, currentAccount);
+        try {
+          const onChain = await vaultContract.getEncryptionKey(currentAccount);
+          const hasOnChain = onChain && onChain !== '0x';
+          if (local && hasOnChain && onChain.toLowerCase() === local.publicKeyHex.toLowerCase()) {
+            statusEl.textContent = '🔒 隐私公钥已注册并匹配本机密钥';
+            btn.textContent = '重新生成并覆盖';
+          } else if (hasOnChain) {
+            statusEl.textContent = '⚠️ 链上已有公钥，但本机无匹配私钥（重新生成仅影响新单）';
+            btn.textContent = '重新生成并注册';
+          } else {
+            statusEl.textContent = '🔒 尚未注册加密公钥，下单加密前需注册';
+            btn.textContent = '生成并注册隐私公钥';
+          }
+        } catch {
+          statusEl.textContent = '⚠️ 读取隐私公钥状态失败';
+        }
+      }
+
+      async function ensurePrivacyKey() {
+        if (!vaultContract || !currentAccount) throw new Error('隐私合约未就绪');
+        const local = window.WEB3_FOOD_PRIVACY.loadStoredKey(orderUI.network.chainId, currentAccount);
+        const onChain = await vaultContract.getEncryptionKey(currentAccount);
+        if (local && onChain && onChain !== '0x' && onChain.toLowerCase() === local.publicKeyHex.toLowerCase()) {
+          return local;
+        }
+        const pair = await window.WEB3_FOOD_PRIVACY.generateKeyPair();
+        const tx = await vaultContract.registerEncryptionKey(pair.publicKeyHex);
+        await tx.wait();
+        window.WEB3_FOOD_PRIVACY.saveStoredKey(orderUI.network.chainId, currentAccount, pair);
+        await syncPrivacyKeyStatus();
+        return pair;
+      }
+
+      document.getElementById('registerPrivacyKeyBtn').addEventListener('click', async () => {
+        if (!vaultContract || !currentAccount) return alert('请先连接钱包');
+        const btn = document.getElementById('registerPrivacyKeyBtn');
+        btn.disabled = true;
+        try {
+          const pair = await window.WEB3_FOOD_PRIVACY.generateKeyPair();
+          const tx = await vaultContract.registerEncryptionKey(pair.publicKeyHex);
+          await tx.wait();
+          window.WEB3_FOOD_PRIVACY.saveStoredKey(orderUI.network.chainId, currentAccount, pair);
+          await syncPrivacyKeyStatus();
+          alert(`隐私公钥已注册，交易：${tx.hash.slice(0, 10)}...`);
+        } catch (e) {
+          alert(friendlyError(e));
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      window.decryptDeliveryInfoAction = async function(orderId) {
+        if (!vaultContract || !currentAccount) return;
+        const local = window.WEB3_FOOD_PRIVACY.loadStoredKey(orderUI.network.chainId, currentAccount);
+        if (!local) return alert('本机未找到匹配的隐私私钥，请先注册');
+        try {
+          const [ciphertext, wrappedKey] = await vaultContract.getDeliveryAccess(orderId, currentAccount);
+          if (!ciphertext || !wrappedKey) return alert('本单暂无可读的加密配送信息');
+          const info = await window.WEB3_FOOD_PRIVACY.decryptDeliveryInfo(ciphertext, wrappedKey, local.privateJwk);
+          decryptedDeliveryCache.set(String(orderId), info);
+          const box = document.getElementById(`deliveryInfoBox-${orderId}`);
+          if (box) {
+            box.innerHTML = `<div style="margin-top:6px;font-size:12.5px;color:#a5d6a7">地址：${orderUI.note(info.address)} · 电话：${orderUI.note(info.phone)}</div>`;
+          }
+        } catch (e) {
+          alert('解密失败：' + (e.message || friendlyError(e)));
+        }
+      };
+
+      window.shareDeliveryKeyWithRider = async function(orderId, riderAddr) {
+        if (!vaultContract || !currentAccount) return;
+        const local = window.WEB3_FOOD_PRIVACY.loadStoredKey(orderUI.network.chainId, currentAccount);
+        if (!local) return alert('本机未找到匹配的隐私私钥');
+        try {
+          const [ciphertext, myWrappedKey] = await vaultContract.getDeliveryAccess(orderId, currentAccount);
+          if (!ciphertext || !myWrappedKey) return alert('本单尚未存储加密配送信息');
+          const riderPub = await vaultContract.getEncryptionKey(riderAddr);
+          if (!riderPub || riderPub === '0x') return alert('骑手尚未注册加密公钥，请提醒骑手先在骑手端注册');
+          const riderWrappedKey = await window.WEB3_FOOD_PRIVACY.rewrapKeyForRider(myWrappedKey, local.privateJwk, riderPub);
+          const tx = await vaultContract.shareKeyWithRider(orderId, riderAddr, riderWrappedKey);
+          await tx.wait();
+          alert(`已授权骑手解密配送信息，交易：${tx.hash.slice(0, 10)}...`);
+        } catch (e) {
+          alert(friendlyError(e));
+        }
+      };
+
       // -------- CREATE ORDER --------
       function updateTotalPreview() {
         try {
@@ -1012,6 +1147,39 @@
               }
             } catch(_) {}
           }
+          // Optional end-to-end encrypted delivery info
+          const deliveryAddr = deliveryAddressInput.value.trim();
+          const deliveryPhone = deliveryPhoneInput.value.trim();
+          let privacyNote = '';
+          if (orderId !== null && (deliveryAddr || deliveryPhone)) {
+            if (!vaultContract) {
+              privacyNote = '\n（当前网络尚未配置 DeliveryVault，已跳过加密地址上链）';
+            } else {
+              try {
+                const merchantPub = await vaultContract.getEncryptionKey(merchant);
+                if (!merchantPub || merchantPub === '0x') {
+                  privacyNote = '\n（商家尚未注册加密公钥，已跳过加密地址上链）';
+                } else {
+                  const local = await ensurePrivacyKey();
+                  const enc = await window.WEB3_FOOD_PRIVACY.encryptDeliveryInfo(
+                    { address: deliveryAddr, phone: deliveryPhone },
+                    local.publicKeyHex,
+                    merchantPub
+                  );
+                  const encTx = await vaultContract.storeDeliveryPayload(
+                    orderId,
+                    enc.ciphertext,
+                    enc.customerWrappedKey,
+                    enc.merchantWrappedKey
+                  );
+                  await encTx.wait();
+                  privacyNote = '\n🔒 加密配送信息已写入独立合约';
+                }
+              } catch (encErr) {
+                privacyNote = '\n（加密配送信息写入失败，可在订单详情重试）';
+              }
+            }
+          }
           // Clear form
           cart.clear();
           cartNoteInput.value = '';
@@ -1020,6 +1188,8 @@
           foodAmountInput.value = '';
           deliveryFeeInput.value = '';
           metadataInput.value = '';
+          deliveryAddressInput.value = '';
+          deliveryPhoneInput.value = '';
           if (orderMode === 'storefront') syncCartToForm();
           else updateTotalPreview();
           historyPage.reset();
@@ -1027,7 +1197,7 @@
             await loadCurrentOrder(orderId);
           }
           loadHistoryOrders();
-          alert(`订单创建成功！订单ID: ${orderId !== null ? orderId.toString() : '(请查看列表)'}`);
+          alert(`订单创建成功！订单ID: ${orderId !== null ? orderId.toString() : '(请查看列表)'}${privacyNote}`);
         } catch (e) {
           alert(friendlyError(e));
         }

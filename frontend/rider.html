@@ -8,6 +8,7 @@
   <script src="./config.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./order-ui.js"></script>
+  <script src="./privacy.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -150,6 +151,12 @@
 
     <div class="card hidden" id="withdrawalBanner"></div>
     <div class="card hidden" id="reputationCard" style="font-size:13px;color:#ccc"></div>
+    <div class="card hidden" id="privacyKeyCard">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px">
+        <span id="privacyKeyStatus">🔒 隐私密钥未检查</span>
+        <button type="button" class="btn btn-sm btn-claim" id="registerPrivacyKeyBtn">生成并注册隐私公钥</button>
+      </div>
+    </div>
 
     <div class="card">
       <div class="card-title" style="background-image:linear-gradient(90deg,#2196F3,#2196F3);">
@@ -203,6 +210,8 @@
 
       let contract;
       let reputationContract = null;
+      let vaultContract = null;
+      const decryptedDeliveryCache = new Map();
       let currentAccount = null;
       let pollTimer = null;
 
@@ -241,6 +250,11 @@
             reputationContract = new ethers.Contract(orderUI.network.reputationAddress, window.REPUTATION_ABI, contract.runner);
             await loadRiderReputation();
           }
+          if (orderUI.network.vaultAddress && window.VAULT_ABI && window.VAULT_ABI.length > 0) {
+            vaultContract = new ethers.Contract(orderUI.network.vaultAddress, window.VAULT_ABI, contract.runner);
+            document.getElementById('privacyKeyCard').classList.remove('hidden');
+            await syncPrivacyKeyStatus();
+          }
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
@@ -253,6 +267,58 @@
           return false;
         }
       }
+
+      async function syncPrivacyKeyStatus() {
+        const statusEl = document.getElementById('privacyKeyStatus');
+        const btn = document.getElementById('registerPrivacyKeyBtn');
+        if (!vaultContract || !currentAccount || !statusEl) return;
+        const local = window.WEB3_FOOD_PRIVACY.loadStoredKey(orderUI.network.chainId, currentAccount);
+        try {
+          const onChain = await vaultContract.getEncryptionKey(currentAccount);
+          const hasOnChain = onChain && onChain !== '0x';
+          if (local && hasOnChain && onChain.toLowerCase() === local.publicKeyHex.toLowerCase()) {
+            statusEl.textContent = '🔒 隐私公钥已注册并匹配本机密钥';
+            btn.textContent = '重新生成并覆盖';
+          } else if (hasOnChain) {
+            statusEl.textContent = '⚠️ 链上已有公钥，但本机无匹配私钥';
+            btn.textContent = '重新生成并注册';
+          } else {
+            statusEl.textContent = '🔒 尚未注册加密公钥，注册后才能接收商家授权地址';
+            btn.textContent = '生成并注册隐私公钥';
+          }
+        } catch {
+          statusEl.textContent = '⚠️ 读取隐私公钥状态失败';
+        }
+      }
+
+      document.getElementById('registerPrivacyKeyBtn').addEventListener('click', async () => {
+        if (!vaultContract || !currentAccount) return alert('请先连接钱包');
+        const btn = document.getElementById('registerPrivacyKeyBtn');
+        btn.disabled = true;
+        try {
+          const pair = await window.WEB3_FOOD_PRIVACY.generateKeyPair();
+          const tx = await vaultContract.registerEncryptionKey(pair.publicKeyHex);
+          await tx.wait();
+          window.WEB3_FOOD_PRIVACY.saveStoredKey(orderUI.network.chainId, currentAccount, pair);
+          await syncPrivacyKeyStatus();
+          alert(`隐私公钥已注册，交易：${tx.hash.slice(0, 10)}...`);
+        } catch (e) { alert(friendlyError(e)); }
+        finally { btn.disabled = false; }
+      });
+
+      window.decryptDeliveryInfoAction = async function(orderId) {
+        if (!vaultContract || !currentAccount) return;
+        const local = window.WEB3_FOOD_PRIVACY.loadStoredKey(orderUI.network.chainId, currentAccount);
+        if (!local) return alert('本机未找到匹配的隐私私钥，请先注册');
+        try {
+          const [ciphertext, wrappedKey] = await vaultContract.getDeliveryAccess(orderId, currentAccount);
+          if (!ciphertext || !wrappedKey) return alert('商家或顾客尚未授权您解密本单地址');
+          const info = await window.WEB3_FOOD_PRIVACY.decryptDeliveryInfo(ciphertext, wrappedKey, local.privateJwk);
+          decryptedDeliveryCache.set(String(orderId), info);
+          const box = document.getElementById(`riderDelivery-${orderId}`);
+          if (box) box.innerHTML = `地址：${orderUI.note(info.address)} · 电话：${orderUI.note(info.phone)}`;
+        } catch (e) { alert('解密失败：' + (e.message || friendlyError(e))); }
+      };
 
       async function loadRiderReputation() {
         if (!reputationContract || !currentAccount) return;
@@ -349,9 +415,11 @@
                 </div>
                 <div class="order-actions">
                   <div>已质押 ${ethers.formatEther(o.lockedStake)} ${currency}</div>
+                  ${vaultContract ? `<button type="button" class="btn btn-sm btn-claim" onclick="window.decryptDeliveryInfoAction('${o.id}')">解密配送地址</button>` : ''}
                   ${orderUI.actions(o, now, 'rider')}
                   <button ${now > o.deliveryDeadline ? 'disabled' : ''} class="btn btn-sm btn-deliver" onclick="window.confirmDeliveryAction('${o.id}')">确认送达</button>
                 </div>
+                ${vaultContract ? `<div id="riderDelivery-${o.id}" style="margin-top:6px;font-size:12.5px;color:#a5d6a7">${decryptedDeliveryCache.has(String(o.id)) ? `地址：${orderUI.note(decryptedDeliveryCache.get(String(o.id)).address)} · 电话：${orderUI.note(decryptedDeliveryCache.get(String(o.id)).phone)}` : ''}</div>` : ''}
               </div>`;
             });
             deliveringContainer.innerHTML = html;

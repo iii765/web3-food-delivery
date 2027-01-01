@@ -30,6 +30,7 @@ function serve(req, res) {
     const orderArtifact = path.resolve(__dirname, "../artifacts/contracts/OrderContract.sol/OrderContract.json");
     const registryArtifact = path.resolve(__dirname, "../artifacts/contracts/MerchantRegistry.sol/MerchantRegistry.json");
     const reputationArtifact = path.resolve(__dirname, "../artifacts/contracts/ReputationRegistry.sol/ReputationRegistry.json");
+    const vaultArtifact = path.resolve(__dirname, "../artifacts/contracts/DeliveryVault.sol/DeliveryVault.json");
     try {
       const orderAbi = JSON.parse(fs.readFileSync(orderArtifact, "utf8")).abi;
       const registryAbi = fs.existsSync(registryArtifact)
@@ -38,8 +39,11 @@ function serve(req, res) {
       const reputationAbi = fs.existsSync(reputationArtifact)
         ? JSON.parse(fs.readFileSync(reputationArtifact, "utf8")).abi
         : [];
+      const vaultAbi = fs.existsSync(vaultArtifact)
+        ? JSON.parse(fs.readFileSync(vaultArtifact, "utf8")).abi
+        : [];
       res.writeHead(200, { "Content-Type": types[".js"] });
-      res.end(`window.ORDER_ABI = ${JSON.stringify(orderAbi)};\nwindow.REGISTRY_ABI = ${JSON.stringify(registryAbi)};\nwindow.REPUTATION_ABI = ${JSON.stringify(reputationAbi)};`);
+      res.end(`window.ORDER_ABI = ${JSON.stringify(orderAbi)};\nwindow.REGISTRY_ABI = ${JSON.stringify(registryAbi)};\nwindow.REPUTATION_ABI = ${JSON.stringify(reputationAbi)};\nwindow.VAULT_ABI = ${JSON.stringify(vaultAbi)};`);
     } catch {
       res.writeHead(503).end("Run npx hardhat compile first");
     }

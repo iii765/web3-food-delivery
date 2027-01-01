@@ -2,7 +2,7 @@ const hre = require("hardhat");
 const fs = require("fs");
 const path = require("path");
 
-function updateLocalFrontendConfig(address, registryAddress, reputationAddress) {
+function updateLocalFrontendConfig(address, registryAddress, reputationAddress, vaultAddress) {
   const configPath = path.join(__dirname, "..", "frontend", "config.js");
   const source = fs.readFileSync(configPath, "utf8");
   // 限制在 31337 配置块内，避免覆盖 Monad Testnet 地址。
@@ -22,13 +22,16 @@ function updateLocalFrontendConfig(address, registryAddress, reputationAddress) 
   if (/reputationAddress:\s*(null|"0x[a-fA-F0-9]{40}")/.test(body)) {
     body = body.replace(/(reputationAddress:\s*)(null|"0x[a-fA-F0-9]{40}")/, `$1"${reputationAddress}"`);
   }
+  if (/vaultAddress:\s*(null|"0x[a-fA-F0-9]{40}")/.test(body)) {
+    body = body.replace(/(vaultAddress:\s*)(null|"0x[a-fA-F0-9]{40}")/, `$1"${vaultAddress}"`);
+  }
   const updated = source.replace(blockPattern, `$1${body}$3`);
   if (updated === source) {
-    console.log(`📝 前端本地合约地址已是最新：${address} / ${registryAddress} / ${reputationAddress}`);
+    console.log(`📝 前端本地合约地址已是最新：${address} / ${registryAddress} / ${reputationAddress} / ${vaultAddress}`);
     return;
   }
   fs.writeFileSync(configPath, updated);
-  console.log(`📝 已同步前端本地合约地址: ${address} · 商家注册表: ${registryAddress} · 信誉合约: ${reputationAddress}`);
+  console.log(`📝 已同步前端本地合约地址: ${address} · 商家注册表: ${registryAddress} · 信誉合约: ${reputationAddress} · 隐私保管合约: ${vaultAddress}`);
 }
 
 async function main() {
@@ -55,17 +58,24 @@ async function main() {
   const address = await contract.getAddress();
   console.log(`✅ OrderContract deployed to: ${address}`);
 
+  const DeliveryVault = await hre.ethers.getContractFactory("DeliveryVault");
+  const vault = await DeliveryVault.deploy();
+  await vault.waitForDeployment();
+  const vaultAddress = await vault.getAddress();
+  console.log(`✅ DeliveryVault deployed to: ${vaultAddress}`);
+
   await (await contract.setMerchantRegistry(registryAddress)).wait();
   await (await contract.setReputationRegistry(reputationAddress)).wait();
   await (await reputation.setOrderContract(address)).wait();
-  console.log(`🔗 已绑定 MerchantRegistry: ${registryAddress} · ReputationRegistry: ${reputationAddress}`);
+  await (await vault.setOrderContract(address)).wait();
+  console.log(`🔗 已绑定 MerchantRegistry: ${registryAddress} · ReputationRegistry: ${reputationAddress} · DeliveryVault: ${vaultAddress}`);
 
   // 内存链在脚本退出时销毁，不能把临时地址写入持久的前端配置。
   if (hre.network.name === "localhost") {
-    updateLocalFrontendConfig(address, registryAddress, reputationAddress);
+    updateLocalFrontendConfig(address, registryAddress, reputationAddress, vaultAddress);
     console.log("运行 npm run serve 后访问 http://127.0.0.1:8081/");
   } else if (hre.network.name === "monadTestnet") {
-    console.log("请核对部署记录后手动同步 Monad 地址、registryAddress 与 reputationAddress。");
+    console.log("请核对部署记录后手动同步 Monad 地址、registryAddress、reputationAddress 与 vaultAddress。");
     console.log(`npx hardhat verify --network monadTestnet ${address} 7200`);
   }
 

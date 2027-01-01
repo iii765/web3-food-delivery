@@ -201,9 +201,10 @@ describe("T0 前端", function () {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "web3-food-site-"));
     try {
       const files = buildSite(tmpDir);
+      expect(files).to.have.length(12);
       for (const required of [
         "index.html", "customer.html", "merchant.html", "rider.html", "admin.html",
-        "config.js", "order-ui.js", "stores.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
+        "config.js", "order-ui.js", "stores.js", "privacy.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
       ]) {
         expect(files).to.include(required);
       }
@@ -212,16 +213,17 @@ describe("T0 前端", function () {
       expect(abiContext.window.ORDER_ABI).to.deep.equal((await artifacts.readArtifact("OrderContract")).abi);
       expect(abiContext.window.REGISTRY_ABI).to.deep.equal((await artifacts.readArtifact("MerchantRegistry")).abi);
       expect(abiContext.window.REPUTATION_ABI).to.deep.equal((await artifacts.readArtifact("ReputationRegistry")).abi);
+      expect(abiContext.window.VAULT_ABI).to.deep.equal((await artifacts.readArtifact("DeliveryVault")).abi);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
     const readFile = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
     const merchantHtml = readFile("merchant.html");
-    for (const token of ["startSelfDelivery", "registerMerchant", "setMerchantActive", "reputationCard", "getMerchantStats"]) {
+    for (const token of ["startSelfDelivery", "registerMerchant", "setMerchantActive", "reputationCard", "getMerchantStats", "./privacy.js", "registerPrivacyKeyBtn", "decryptDeliveryInfoAction", "shareDeliveryKeyWithRider"]) {
       expect(merchantHtml).to.include(token);
     }
     const customerHtml = readFile("customer.html");
-    for (const token of ["rateOrder", "getOrderReviews", "getMerchantAverageRating", "createTokenOrder", "paymentTokenSelect"]) {
+    for (const token of ["rateOrder", "getOrderReviews", "getMerchantAverageRating", "createTokenOrder", "paymentTokenSelect", "./privacy.js", "deliveryAddressInput", "deliveryPhoneInput", "storeDeliveryPayload", "shareDeliveryKeyWithRider"]) {
       expect(customerHtml).to.include(token);
     }
     const adminHtml = readFile("admin.html");
@@ -229,11 +231,15 @@ describe("T0 前端", function () {
       expect(adminHtml).to.include(token);
     }
     const riderHtml = readFile("rider.html");
-    for (const token of ["reputationCard", "getRiderStats"]) {
+    for (const token of ["reputationCard", "getRiderStats", "./privacy.js", "registerPrivacyKeyBtn", "decryptDeliveryInfoAction"]) {
       expect(riderHtml).to.include(token);
     }
     for (const name of ["customer.html", "merchant.html", "rider.html", "admin.html"]) {
       for (const [, source] of readFile(name).matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
+    }
+    const privacyMod = require("../frontend/privacy");
+    for (const fn of ["generateKeyPair", "wrapKeyForPublicKey", "unwrapOrderKey", "encryptDeliveryInfo", "decryptDeliveryInfo", "rewrapKeyForRider", "loadStoredKey", "saveStoredKey"]) {
+      expect(privacyMod[fn]).to.be.a("function");
     }
     const ui = loadUI(31337);
     expect(ui.ERC20_ABI).to.be.an("array").and.not.be.empty;
