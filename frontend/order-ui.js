@@ -19,6 +19,33 @@ const orderUI = (() => {
     }
   }
 
+  const ERC20_ABI = [
+    "function approve(address spender, uint256 value) external returns (bool)",
+    "function allowance(address owner, address spender) external view returns (uint256)",
+    "function balanceOf(address account) external view returns (uint256)",
+    "function decimals() external view returns (uint8)",
+    "function symbol() external view returns (string)"
+  ];
+
+  function formatAsset(amount, tokenAddress) {
+    const zero = "0x0000000000000000000000000000000000000000";
+    const fmt = (value, decimals) => {
+      if (typeof ethers !== "undefined" && ethers.formatUnits) {
+        return ethers.formatUnits(value, decimals);
+      }
+      return String(value);
+    };
+    const addr = String(tokenAddress || zero).toLowerCase();
+    if (addr === zero) {
+      return `${fmt(amount, 18)} ${network.currency}`;
+    }
+    const found = (network.tokens || []).find(t => String(t.address).toLowerCase() === addr);
+    if (found) {
+      return `${fmt(amount, Number(found.decimals ?? 18))} ${found.symbol || "ERC20"}`;
+    }
+    return `${fmt(amount, 18)} ERC20`;
+  }
+
   async function checkContract(contract) {
     const zero = "0x0000000000000000000000000000000000000000";
     try {
@@ -28,7 +55,8 @@ const orderUI = (() => {
           (await contract.getAvailableOrders(0, 0)).length === 0 &&
           await contract.pendingWithdrawals(zero) === 0n &&
           (await contract.getCustomerOrdersPage(zero, 0, 0)).length === 0 &&
-          await contract.acceptTimeout() > 0n) return;
+          await contract.acceptTimeout() > 0n &&
+          await contract.allowedTokens(zero) === false) return;
     } catch (error) {
       if (!["BAD_DATA", "CALL_EXCEPTION"].includes(error.code)) throw error;
     }
@@ -215,5 +243,5 @@ const orderUI = (() => {
     }
   }
 
-  return { pager, chainTime, actions, bindActions, network, bindNetworks, checkContract, connect, note, customerPage, syncWithdrawal };
+  return { pager, chainTime, actions, bindActions, network, bindNetworks, checkContract, connect, note, customerPage, syncWithdrawal, ERC20_ABI, formatAsset };
 })();

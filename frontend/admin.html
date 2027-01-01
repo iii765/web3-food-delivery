@@ -377,6 +377,21 @@
       <div class="hint">仅对之后抢单生效，不追溯在途订单</div>
       <button type="submit" class="refresh-btn" id="updateStakeBtn">更新骑手质押</button>
     </form>
+    <form class="owner-form" id="tokenAllowlistForm">
+      <label for="allowTokenAddr">ERC-20 白名单管理</label>
+      <input id="allowTokenAddr" type="text" placeholder="代币合约地址 0x..." required>
+      <select id="allowTokenState" style="background:#111;border:1px solid #2c2c2c;border-radius:6px;color:#e0e0e0;padding:8px 10px;font-size:13px">
+        <option value="true">允许支付</option>
+        <option value="false">移除白名单</option>
+      </select>
+      <button type="submit" class="refresh-btn" id="updateTokenAllowBtn">更新代币白名单</button>
+    </form>
+    <form class="owner-form" id="withdrawTokenFeesForm">
+      <label for="withdrawTokenAddr">提取 ERC-20 协议费</label>
+      <input id="withdrawTokenAddr" type="text" placeholder="代币合约地址 0x..." required>
+      <input id="withdrawTokenTo" type="text" placeholder="收款地址 0x..." required>
+      <button type="submit" class="refresh-btn" id="withdrawTokenFeesBtn">提取代币协议费</button>
+    </form>
   </div>
 </div>
 
@@ -841,6 +856,46 @@ document.getElementById('stakeForm').addEventListener('submit', async event => {
     await tx.wait();
     await refreshAll();
     alert(`骑手质押已更新，交易：${tx.hash.slice(0, 10)}...`);
+  } catch (error) {
+    alert(error.shortMessage || error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('tokenAllowlistForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = document.getElementById('updateTokenAllowBtn');
+  const token = document.getElementById('allowTokenAddr').value.trim();
+  const allowed = document.getElementById('allowTokenState').value === 'true';
+  if (!ethers.isAddress(token)) return alert('请输入有效的代币合约地址');
+  if (!confirm(`确认将 ${token} ${allowed ? '加入' : '移出'}支付白名单？`)) return;
+  btn.disabled = true;
+  try {
+    const session = await ensureOwnerSession();
+    const tx = await session.contract.setAllowedToken(token, allowed);
+    await tx.wait();
+    alert(`白名单已更新，交易：${tx.hash.slice(0, 10)}...`);
+  } catch (error) {
+    alert(error.shortMessage || error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('withdrawTokenFeesForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = document.getElementById('withdrawTokenFeesBtn');
+  const token = document.getElementById('withdrawTokenAddr').value.trim();
+  const to = document.getElementById('withdrawTokenTo').value.trim();
+  if (!ethers.isAddress(token) || !ethers.isAddress(to)) return alert('请输入有效的代币和收款地址');
+  if (!confirm(`确认提取代币 ${token} 的全部协议费到 ${to}？`)) return;
+  btn.disabled = true;
+  try {
+    const session = await ensureOwnerSession();
+    const tx = await session.contract.withdrawTokenFees(token, to);
+    await tx.wait();
+    alert(`ERC-20 协议费提取成功，交易：${tx.hash.slice(0, 10)}...`);
   } catch (error) {
     alert(error.shortMessage || error.message);
   } finally {

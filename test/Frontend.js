@@ -105,12 +105,13 @@ describe("T0 前端", function () {
     for (const [, source] of adminHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
   });
 
-  it("拒绝缺少待提现、顾客分页或接单超时接口的旧合约，三端提供提现入口与顾客链上分页", async () => {
+  it("拒绝缺少待提现、顾客分页、接单超时或代币白名单接口的旧合约，三端提供提现入口与顾客链上分页", async () => {
     const v1Base = {
       MERCHANT_SHARE: async () => 90n, RIDER_SHARE: async () => 90n,
       RECEIPT_WINDOW: async () => 86400n, disputeGracePeriod: async () => 259200n,
       riderStake: async () => 1n,
       acceptTimeout: async () => 900n,
+      allowedTokens: async () => false,
       getAvailableOrders: async () => [],
       pendingWithdrawals: async () => 0n,
       getCustomerOrdersPage: async () => [],
@@ -127,6 +128,10 @@ describe("T0 前端", function () {
     await expect(ui.checkContract({
       ...v1Base,
       acceptTimeout: async () => { throw Object.assign(new Error(), { code: "CALL_EXCEPTION" }); },
+    })).to.be.rejectedWith("没有兼容的分账合约");
+    await expect(ui.checkContract({
+      ...v1Base,
+      allowedTokens: async () => { throw Object.assign(new Error(), { code: "CALL_EXCEPTION" }); },
     })).to.be.rejectedWith("没有兼容的分账合约");
 
     const readFile = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
@@ -216,15 +221,22 @@ describe("T0 前端", function () {
       expect(merchantHtml).to.include(token);
     }
     const customerHtml = readFile("customer.html");
-    for (const token of ["rateOrder", "getOrderReviews", "getMerchantAverageRating"]) {
+    for (const token of ["rateOrder", "getOrderReviews", "getMerchantAverageRating", "createTokenOrder", "paymentTokenSelect"]) {
       expect(customerHtml).to.include(token);
+    }
+    const adminHtml = readFile("admin.html");
+    for (const token of ["setAllowedToken", "withdrawTokenFees"]) {
+      expect(adminHtml).to.include(token);
     }
     const riderHtml = readFile("rider.html");
     for (const token of ["reputationCard", "getRiderStats"]) {
       expect(riderHtml).to.include(token);
     }
-    for (const name of ["customer.html", "merchant.html", "rider.html"]) {
+    for (const name of ["customer.html", "merchant.html", "rider.html", "admin.html"]) {
       for (const [, source] of readFile(name).matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
     }
+    const ui = loadUI(31337);
+    expect(ui.ERC20_ABI).to.be.an("array").and.not.be.empty;
+    expect(ui.formatAsset(100n, "0x0000000000000000000000000000000000000000")).to.include("ETH");
   });
 });

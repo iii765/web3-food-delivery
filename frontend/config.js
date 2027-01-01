@@ -10,7 +10,8 @@ const foodConfig = {
       explorer: null,
       contractAddress: "0x5FbDB2315678afecb367f032d93F642f64180aa3",
       registryAddress: null,
-      reputationAddress: null
+      reputationAddress: null,
+      tokens: []
     },
     "10143": {
       chainId: 10143,
@@ -21,7 +22,8 @@ const foodConfig = {
       explorer: "https://testnet.monadexplorer.com",
       contractAddress: "0x200aC08Dc70453fDEafC5f3c17b31B1E09783149",
       registryAddress: null,
-      reputationAddress: null
+      reputationAddress: null,
+      tokens: []
     }
   }
 };

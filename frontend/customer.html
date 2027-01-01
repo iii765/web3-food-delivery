@@ -333,6 +333,10 @@
           <textarea class="form-input" id="orderMetadata" placeholder="例：1份宫保鸡丁 + 1份米饭" rows="2"></textarea>
         </div>
       </div>
+      <div class="form-group hidden" id="paymentTokenGroup">
+        <label class="form-label">支付币种（骑手质押统一使用原生币 <span data-currency></span>）</label>
+        <select class="form-input" id="paymentTokenSelect"></select>
+      </div>
       <button class="btn btn-primary" id="createOrderBtn" disabled>创建订单</button>
     </div>
 
@@ -476,16 +480,17 @@
 
         const merchantAddr = order.merchant;
         const riderAddr = order.rider;
-        const foodEth = ethers.formatEther(order.foodAmount);
-        const deliveryEth = ethers.formatEther(order.deliveryFee);
-        const amountEth = ethers.formatEther(order.amount);
+        const payToken = order.paymentToken || ZERO_ADDR;
+        const foodEth = orderUI.formatAsset(order.foodAmount, payToken);
+        const deliveryEth = orderUI.formatAsset(order.deliveryFee, payToken);
+        const amountEth = orderUI.formatAsset(order.amount, payToken);
 
         let detailsHtml = `
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;margin-bottom:8px;">
             <div><span style="color:#888">订单ID</span><br><span style="font-family:monospace;color:#4CAF50">${order.id.toString()}</span></div>
-            <div><span style="color:#888">应付总额</span><br><span style="font-weight:600">${amountEth} ${currency}</span></div>
-            <div><span style="color:#888">餐费</span><br><span style="font-weight:600">${foodEth} ${currency}</span></div>
-            <div><span style="color:#888">配送费</span><br><span style="font-weight:600">${deliveryEth} ${currency}</span></div>
+            <div><span style="color:#888">应付总额</span><br><span style="font-weight:600">${amountEth}</span></div>
+            <div><span style="color:#888">餐费</span><br><span style="font-weight:600">${foodEth}</span></div>
+            <div><span style="color:#888">配送费</span><br><span style="font-weight:600">${deliveryEth}</span></div>
             <div style="grid-column:span 2"><span style="color:#888">商家</span><br><span style="font-family:monospace;font-size:12px">${shortAddr(merchantAddr)}</span></div>
             ${order.selfDelivery ? `<div style="grid-column:span 2"><span style="color:#888">配送方式</span><br>商家自配送</div>` : (riderAddr !== ZERO_ADDR ? `<div style="grid-column:span 2"><span style="color:#888">骑手</span><br><span style="font-family:monospace;font-size:12px">${shortAddr(riderAddr)}</span></div>` : '')}
             ${order.compensation > 0n ? `<div>已获质押赔付（订单款之外） ${ethers.formatEther(order.compensation)} ${currency}</div>` : ''}
@@ -514,12 +519,12 @@
           splitHtml = `
             <div class="split-display">
               <div class="split-title">结算明细</div>
-              <div class="split-row merchant"><span>商家</span><span class="value">${ethers.formatEther(merchantAmount)} ${currency}</span></div>
-              <div class="split-row rider"><span>骑手配送收入</span><span class="value">${ethers.formatEther(riderAmount)} ${currency}</span></div>
-              <div class="split-row"><span>顾客退款</span><span class="value">${ethers.formatEther(customerRefund)} ${currency}</span></div>
-              <div class="split-row protocol"><span>协议费</span><span class="value">${ethers.formatEther(protocolAmount)} ${currency}</span></div>
+              <div class="split-row merchant"><span>商家</span><span class="value">${orderUI.formatAsset(merchantAmount, payToken)}</span></div>
+              <div class="split-row rider"><span>骑手配送收入</span><span class="value">${orderUI.formatAsset(riderAmount, payToken)}</span></div>
+              <div class="split-row"><span>顾客退款</span><span class="value">${orderUI.formatAsset(customerRefund, payToken)}</span></div>
+              <div class="split-row protocol"><span>协议费</span><span class="value">${orderUI.formatAsset(protocolAmount, payToken)}</span></div>
               <div class="split-row total" style="border-top:1px solid #333;padding-top:6px;margin-top:4px;">
-                <span>合计</span><span class="value">${amountEth} ${currency}</span>
+                <span>合计</span><span class="value">${amountEth}</span>
               </div>
             </div>
           `;
@@ -635,7 +640,7 @@
                   商家: ${shortAddr(o.merchant)} · 备注: ${orderUI.note(o.metadata.substring(0, 20))}
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
-                  <span class="history-order-amount">${ethers.formatEther(o.amount)} ${currency} (餐费 ${ethers.formatEther(o.foodAmount)} + 配送 ${ethers.formatEther(o.deliveryFee)})</span>
+                  <span class="history-order-amount">${orderUI.formatAsset(o.amount, o.paymentToken)} (餐费 ${orderUI.formatAsset(o.foodAmount, o.paymentToken)} + 配送 ${orderUI.formatAsset(o.deliveryFee, o.paymentToken)})</span>
                   <span style="font-size:11px;color:#4CAF50">点击查看 →</span>
                 </div>
               </div>
@@ -918,6 +923,16 @@
       renderMenu();
       syncCartToForm();
 
+      // -------- PAYMENT TOKENS --------
+      const tokenGroup = document.getElementById('paymentTokenGroup');
+      const tokenSelect = document.getElementById('paymentTokenSelect');
+      const configuredTokens = Array.isArray(orderUI.network.tokens) ? orderUI.network.tokens : [];
+      if (configuredTokens.length > 0) {
+        tokenGroup.classList.remove('hidden');
+        tokenSelect.innerHTML = `<option value="${ZERO_ADDR}">${currency}（原生币）</option>` +
+          configuredTokens.map(t => `<option value="${t.address}">${t.symbol || 'ERC20'}（${Number(t.decimals ?? 18)} 位小数）</option>`).join('');
+      }
+
       // -------- CREATE ORDER --------
       function updateTotalPreview() {
         try {
@@ -962,11 +977,28 @@
         }
 
         try {
-          const foodWei = ethers.parseEther(foodAmount);
-          const deliveryWei = ethers.parseEther(deliveryFee);
-          // msg.value = 餐费 + 配送费
-          const amountWei = foodWei + deliveryWei;
-          const tx = await contract.createOrder(merchant, foodWei, deliveryWei, metadata, { value: amountWei });
+          const selectedToken = configuredTokens.length > 0 ? (tokenSelect.value || ZERO_ADDR) : ZERO_ADDR;
+          let tx;
+          if (selectedToken === ZERO_ADDR) {
+            const foodWei = ethers.parseEther(foodAmount);
+            const deliveryWei = ethers.parseEther(deliveryFee);
+            // msg.value = 餐费 + 配送费
+            const amountWei = foodWei + deliveryWei;
+            tx = await contract.createOrder(merchant, foodWei, deliveryWei, metadata, { value: amountWei });
+          } else {
+            const tokenMeta = configuredTokens.find(t => t.address.toLowerCase() === selectedToken.toLowerCase());
+            const decimals = Number(tokenMeta?.decimals ?? 18);
+            const foodUnits = ethers.parseUnits(foodAmount, decimals);
+            const deliveryUnits = ethers.parseUnits(deliveryFee, decimals);
+            const totalUnits = foodUnits + deliveryUnits;
+            const erc20 = new ethers.Contract(selectedToken, orderUI.ERC20_ABI, contract.runner);
+            const allowance = await erc20.allowance(currentAccount, orderUI.network.contractAddress);
+            if (allowance < totalUnits) {
+              const approveTx = await erc20.approve(orderUI.network.contractAddress, totalUnits);
+              await approveTx.wait();
+            }
+            tx = await contract.createTokenOrder(selectedToken, merchant, foodUnits, deliveryUnits, metadata);
+          }
           const receipt = await tx.wait();
           if (receipt.status !== 1) throw new Error('交易已上链但执行失败');
           // Find OrderCreated event

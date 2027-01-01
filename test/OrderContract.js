@@ -774,4 +774,165 @@ describe("OrderContract - Web3外卖平台", function () {
       expect(rStats.ratingCount).to.equal(1n);
     });
   });
+
+  describe("F3 ERC-20 稳定币双通道支付", () => {
+    const USDC_FOOD = 90_000_000n;     // 90 USDC (6 decimals)
+    const USDC_DELIVERY = 10_000_000n; // 10 USDC
+    const USDC_TOTAL = USDC_FOOD + USDC_DELIVERY;
+    const USDC_MERCHANT = 81_000_000n;
+    const USDC_RIDER = 9_000_000n;
+    const USDC_FEE = 10_000_000n;
+
+    async function deployUsdc() {
+      const Usdc = await ethers.getContractFactory("MockERC20");
+      const usdc = await Usdc.deploy("USD Coin", "USDC", 6);
+      await usdc.mint(customer.address, USDC_TOTAL * 5n);
+      await usdc.connect(customer).approve(await contract.getAddress(), USDC_TOTAL * 5n);
+      await contract.setAllowedToken(await usdc.getAddress(), true);
+      return usdc;
+    }
+
+    it("setAllowedToken 仅 owner 可调并拦截零地址与未允许代币", async () => {
+      const Usdc = await ethers.getContractFactory("MockERC20");
+      const usdc = await Usdc.deploy("USD Coin", "USDC", 6);
+      const tokenAddr = await usdc.getAddress();
+
+      await expect(contract.connect(stranger).setAllowedToken(tokenAddr, true)).to.be.revertedWith("Only owner");
+      await expect(contract.setAllowedToken(ethers.ZeroAddress, true)).to.be.revertedWith("Invalid token");
+      await expect(contract.connect(customer).createTokenOrder(ethers.ZeroAddress, merchant.address, USDC_FOOD, USDC_DELIVERY, "x"))
+        .to.be.revertedWith("Invalid token");
+      await expect(contract.connect(customer).createTokenOrder(tokenAddr, merchant.address, USDC_FOOD, USDC_DELIVERY, "x"))
+        .to.be.revertedWith("Token not allowed");
+
+      await expect(contract.setAllowedToken(tokenAddr, true))
+        .to.emit(contract, "AllowedTokenUpdated").withArgs(tokenAddr, true);
+      expect(await contract.allowedTokens(tokenAddr)).to.equal(true);
+    });
+
+    it("USDC 6 位小数完整 5 步流转、分账、原生质押退还与协议费提取", async () => {
+      const usdc = await deployUsdc();
+      const tokenAddr = await usdc.getAddress();
+
+      await expect(contract.connect(customer).createTokenOrder(tokenAddr, merchant.address, USDC_FOOD, USDC_DELIVERY, "usdc meal"))
+        .to.emit(contract, "TokenOrderCreated").withArgs(1, tokenAddr, customer.address, USDC_FOOD, USDC_DELIVERY);
+      expect((await contract.getOrder(1)).paymentToken).to.equal(tokenAddr);
+
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      await contract.connect(rider).confirmDelivery(1);
+
+      const mBefore = await usdc.balanceOf(merchant.address);
+      const rBefore = await usdc.balanceOf(rider.address);
+      await expect(contract.connect(customer).confirmReceipt(1))
+        .to.changeEtherBalance(rider, STAKE);
+
+      expect(await usdc.balanceOf(merchant.address) - mBefore).to.equal(USDC_MERCHANT);
+      expect(await usdc.balanceOf(rider.address) - rBefore).to.equal(USDC_RIDER);
+      expect(await contract.tokenProtocolFees(tokenAddr)).to.equal(USDC_FEE);
+      expect(await contract.protocolFees()).to.equal(0);
+
+      await expect(contract.connect(stranger).withdrawTokenFees(tokenAddr, stranger.address))
+        .to.be.revertedWith("Only owner");
+      const oBefore = await usdc.balanceOf(owner.address);
+      await expect(contract.connect(owner).withdrawTokenFees(tokenAddr, owner.address))
+        .to.emit(contract, "TokenFeesWithdrawn").withArgs(tokenAddr, owner.address, USDC_FEE);
+      expect(await usdc.balanceOf(owner.address) - oBefore).to.equal(USDC_FEE);
+      await expect(contract.connect(owner).withdrawTokenFees(tokenAddr, owner.address))
+        .to.be.revertedWith("No fees to withdraw");
+    });
+
+    it("USDC 商家自配送合并按 90/10 结算", async () => {
+      const usdc = await deployUsdc();
+      const tokenAddr = await usdc.getAddress();
+      await contract.connect(customer).createTokenOrder(tokenAddr, merchant.address, USDC_FOOD, USDC_DELIVERY, "self");
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(merchant).startSelfDelivery(1);
+      await contract.connect(merchant).confirmDelivery(1);
+
+      const mBefore = await usdc.balanceOf(merchant.address);
+      await contract.connect(customer).confirmReceipt(1);
+      expect(await usdc.balanceOf(merchant.address) - mBefore).to.equal(USDC_MERCHANT + USDC_RIDER);
+      expect(await contract.tokenProtocolFees(tokenAddr)).to.equal(USDC_FEE);
+    });
+
+    it("USDC 骑手放弃仅拆原生质押，配送超时全额退 USDC 并罚没质押给顾客", async () => {
+      const usdc = await deployUsdc();
+      const tokenAddr = await usdc.getAddress();
+      await contract.connect(customer).createTokenOrder(tokenAddr, merchant.address, USDC_FOOD, USDC_DELIVERY, "abandon-timeout");
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+
+      const penalty = STAKE / 2n;
+      await expect(contract.connect(rider).abandonOrder(1))
+        .to.changeEtherBalances([customer, rider], [penalty, STAKE - penalty]);
+      expect(await usdc.balanceOf(await contract.getAddress())).to.equal(USDC_TOTAL);
+
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      await ethers.provider.send("evm_increaseTime", [7201]);
+      const cBefore = await usdc.balanceOf(customer.address);
+      await expect(contract.connect(stranger).claimTimeoutRefund(1))
+        .to.changeEtherBalance(customer, STAKE);
+      expect(await usdc.balanceOf(customer.address) - cBefore).to.equal(USDC_TOTAL);
+    });
+
+    it("USDC 争议部分退款 3000 bps 守恒且退还骑手原生质押", async () => {
+      const usdc = await deployUsdc();
+      const tokenAddr = await usdc.getAddress();
+      await contract.connect(customer).createTokenOrder(tokenAddr, merchant.address, 101n, 9n, "dispute");
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      await contract.connect(customer).disputeOrder(1, "少件");
+
+      const cBefore = await usdc.balanceOf(customer.address);
+      const mBefore = await usdc.balanceOf(merchant.address);
+      const rBefore = await usdc.balanceOf(rider.address);
+      await expect(contract.connect(owner).resolveDispute(1, 3000))
+        .to.changeEtherBalance(rider, STAKE);
+
+      expect(await usdc.balanceOf(customer.address) - cBefore).to.equal(33n);
+      expect(await usdc.balanceOf(merchant.address) - mBefore).to.equal(63n);
+      expect(await usdc.balanceOf(rider.address) - rBefore).to.equal(5n);
+      expect(await contract.tokenProtocolFees(tokenAddr)).to.equal(9n);
+    });
+
+    it("黑名单/拒收 ERC-20 转账不阻塞结算，记入待提现余额并支持安全提取", async () => {
+      const blocked = await ethers.deployContract("RejectingERC20");
+      const tokenAddr = await blocked.getAddress();
+      await blocked.mint(customer.address, USDC_TOTAL);
+      await blocked.connect(customer).approve(await contract.getAddress(), USDC_TOTAL);
+      await blocked.setBlockedRecipient(merchant.address);
+      await contract.setAllowedToken(tokenAddr, true);
+
+      await contract.connect(customer).createTokenOrder(tokenAddr, merchant.address, USDC_FOOD, USDC_DELIVERY, "blocked");
+      await contract.connect(merchant).acceptOrder(1);
+      await contract.connect(rider).claimOrder(1, { value: STAKE });
+      await contract.connect(rider).confirmDelivery(1);
+
+      const rBefore = await blocked.balanceOf(rider.address);
+      const tx = await contract.connect(customer).confirmReceipt(1);
+      await expect(tx).to.emit(contract, "TokenPaymentDeferred").withArgs(tokenAddr, merchant.address, USDC_MERCHANT);
+      await expect(tx).to.changeEtherBalance(rider, STAKE);
+      expect(await blocked.balanceOf(rider.address) - rBefore).to.equal(USDC_RIDER);
+      expect(await contract.pendingTokenWithdrawals(tokenAddr, merchant.address)).to.equal(USDC_MERCHANT);
+
+      await expect(contract.connect(stranger).withdrawToken(tokenAddr, stranger.address))
+        .to.be.revertedWith("Nothing to withdraw");
+      const safeBefore = await blocked.balanceOf(stranger.address);
+      await expect(contract.connect(merchant).withdrawToken(tokenAddr, stranger.address))
+        .to.emit(contract, "TokenWithdrawalClaimed").withArgs(tokenAddr, merchant.address, stranger.address, USDC_MERCHANT);
+      expect(await blocked.balanceOf(stranger.address) - safeBefore).to.equal(USDC_MERCHANT);
+      expect(await contract.pendingTokenWithdrawals(tokenAddr, merchant.address)).to.equal(0);
+    });
+
+    it("拒绝转账扣费代币（FeeOnTransferERC20）", async () => {
+      const taxToken = await ethers.deployContract("FeeOnTransferERC20");
+      const tokenAddr = await taxToken.getAddress();
+      await taxToken.mint(customer.address, USDC_TOTAL);
+      await taxToken.connect(customer).approve(await contract.getAddress(), USDC_TOTAL);
+      await contract.setAllowedToken(tokenAddr, true);
+
+      await expect(contract.connect(customer).createTokenOrder(tokenAddr, merchant.address, USDC_FOOD, USDC_DELIVERY, "tax"))
+        .to.be.revertedWith("Fee-on-transfer unsupported");
+    });
+  });
 });

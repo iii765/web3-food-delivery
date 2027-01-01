@@ -2,6 +2,8 @@
 pragma solidity ^0.8.24;
 
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
 interface IMerchantRegistry {
     function isMerchantActive(address account) external view returns (bool);
@@ -26,6 +28,8 @@ interface IReputationRegistry {
  */
 
 contract OrderContract is ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
     // ============ 状态变量 ============
 
     address public owner;              // 协议管理员
@@ -62,6 +66,7 @@ contract OrderContract is ReentrancyGuard {
         address customer;       // 用户
         address payable merchant; // 商家（可收款）
         address payable rider;    // 骑手（可收款）
+        address paymentToken;     // 支付代币（address(0) 为原生币）
         uint256 foodAmount;     // 餐费(wei)
         uint256 deliveryFee;    // 配送费(wei)
         uint256 amount;         // 总金额(餐费 + 配送费，wei)
@@ -88,6 +93,9 @@ contract OrderContract is ReentrancyGuard {
     mapping(uint256 => Settlement) public settlements;
     mapping(uint256 => mapping(address => string)) public evidence;
     mapping(address => uint256) public pendingWithdrawals;
+    mapping(address => bool) public allowedTokens;
+    mapping(address => uint256) public tokenProtocolFees;
+    mapping(address => mapping(address => uint256)) public pendingTokenWithdrawals;
 
     // ============ 映射 ============
 
@@ -140,6 +148,11 @@ contract OrderContract is ReentrancyGuard {
     event OrderDisputed(uint256 indexed orderId, string reason);
     event PaymentDeferred(address indexed recipient, uint256 amount);
     event WithdrawalClaimed(address indexed recipient, address indexed to, uint256 amount);
+    event AllowedTokenUpdated(address indexed token, bool allowed);
+    event TokenOrderCreated(uint256 indexed orderId, address indexed token, address indexed customer, uint256 foodAmount, uint256 deliveryFee);
+    event TokenPaymentDeferred(address indexed token, address indexed recipient, uint256 amount);
+    event TokenWithdrawalClaimed(address indexed token, address indexed recipient, address indexed to, uint256 amount);
+    event TokenFeesWithdrawn(address indexed token, address indexed to, uint256 amount);
 
     // ============ 修饰器 ============
 
@@ -209,6 +222,12 @@ contract OrderContract is ReentrancyGuard {
         emit MerchantRegistrationRequirementUpdated(required);
     }
 
+    function setAllowedToken(address token, bool allowed) external onlyOwner {
+        require(token != address(0), "Invalid token");
+        allowedTokens[token] = allowed;
+        emit AllowedTokenUpdated(token, allowed);
+    }
+
     // 时间流逝不会自动发交易，退款被触发前也必须拦住过期履约操作。
     modifier withinDelivery(uint256 orderId) {
         require(block.timestamp <= orders[orderId].deliveryDeadline, "Delivery expired");
@@ -232,6 +251,35 @@ contract OrderContract is ReentrancyGuard {
     ) external payable returns (uint256) {
         require(_foodAmount > 0, "Food amount must be > 0");
         require(msg.value == _foodAmount + _deliveryFee, "Incorrect payment");
+        return _createOrder(address(0), _merchant, _foodAmount, _deliveryFee, _metadata);
+    }
+
+    function createTokenOrder(
+        address token,
+        address payable _merchant,
+        uint256 _foodAmount,
+        uint256 _deliveryFee,
+        string calldata _metadata
+    ) external nonReentrant returns (uint256) {
+        require(token != address(0), "Invalid token");
+        require(allowedTokens[token], "Token not allowed");
+        require(_foodAmount > 0, "Food amount must be > 0");
+        uint256 total = _foodAmount + _deliveryFee;
+        uint256 beforeBal = IERC20(token).balanceOf(address(this));
+        IERC20(token).safeTransferFrom(msg.sender, address(this), total);
+        require(IERC20(token).balanceOf(address(this)) - beforeBal == total, "Fee-on-transfer unsupported");
+        uint256 orderId = _createOrder(token, _merchant, _foodAmount, _deliveryFee, _metadata);
+        emit TokenOrderCreated(orderId, token, msg.sender, _foodAmount, _deliveryFee);
+        return orderId;
+    }
+
+    function _createOrder(
+        address paymentToken,
+        address payable _merchant,
+        uint256 _foodAmount,
+        uint256 _deliveryFee,
+        string calldata _metadata
+    ) internal returns (uint256) {
         require(_merchant != address(0), "Invalid merchant");
         require(_merchant != msg.sender, "Cannot order from yourself");
         if (requireRegisteredMerchant) {
@@ -241,15 +289,17 @@ contract OrderContract is ReentrancyGuard {
         orderCount++;
         uint256 orderId = orderCount;
         uint256 effectiveAcceptTimeout = acceptTimeout <= deliveryTimeout ? acceptTimeout : deliveryTimeout;
+        uint256 total = _foodAmount + _deliveryFee;
 
         orders[orderId] = Order({
             id: orderId,
             customer: msg.sender,
             merchant: _merchant,
             rider: payable(address(0)), // 待分配
+            paymentToken: paymentToken,
             foodAmount: _foodAmount,
             deliveryFee: _deliveryFee,
-            amount: msg.value,
+            amount: total,
             timestamp: block.timestamp,
             acceptDeadline: block.timestamp + effectiveAcceptTimeout,
             deliveryDeadline: block.timestamp + deliveryTimeout,
@@ -452,8 +502,14 @@ contract OrderContract is ReentrancyGuard {
         settlements[order.id].customerRefund = order.amount;
         emit OrderCancelled(order.id);
 
-        _pay(order.customer, order.amount + (slash ? stake : 0));
-        if (!slash) _pay(order.rider, stake);
+        if (order.paymentToken == address(0)) {
+            _pay(order.customer, order.amount + (slash ? stake : 0));
+            if (!slash) _pay(order.rider, stake);
+        } else {
+            _payToken(order.paymentToken, order.customer, order.amount);
+            if (slash) _pay(order.customer, stake);
+            else _pay(order.rider, stake);
+        }
     }
 
     /**
@@ -553,14 +609,28 @@ contract OrderContract is ReentrancyGuard {
         settlements[order.id] = Settlement(merchantAmount, riderAmount, protocolAmount, refund);
         uint256 stake = order.lockedStake;
         order.lockedStake = 0;
-        protocolFees += protocolAmount;
+        address token = order.paymentToken;
+        if (token == address(0)) {
+            protocolFees += protocolAmount;
+        } else {
+            tokenProtocolFees[token] += protocolAmount;
+        }
         if (reputationRegistry != address(0)) {
             IReputationRegistry(reputationRegistry).recordCompleted(order.merchant, order.rider, order.selfDelivery);
         }
         emit OrderCompleted(order.id, merchantAmount, riderAmount, protocolAmount);
-        _pay(order.merchant, merchantAmount);
-        if (!order.selfDelivery) _pay(order.rider, riderAmount + stake);
-        _pay(order.customer, refund);
+        if (token == address(0)) {
+            _pay(order.merchant, merchantAmount);
+            if (!order.selfDelivery) _pay(order.rider, riderAmount + stake);
+            _pay(order.customer, refund);
+        } else {
+            _payToken(token, order.merchant, merchantAmount);
+            if (!order.selfDelivery) {
+                _payToken(token, order.rider, riderAmount);
+                _pay(order.rider, stake);
+            }
+            _payToken(token, order.customer, refund);
+        }
     }
 
     function _pay(address recipient, uint256 amount) internal {
@@ -570,6 +640,17 @@ contract OrderContract is ReentrancyGuard {
         if (!success) {
             pendingWithdrawals[recipient] += amount;
             emit PaymentDeferred(recipient, amount);
+        }
+    }
+
+    function _payToken(address token, address recipient, uint256 amount) internal {
+        if (amount == 0) return;
+        (bool success, bytes memory data) = token.call(
+            abi.encodeWithSelector(IERC20.transfer.selector, recipient, amount)
+        );
+        if (!success || (data.length != 0 && !(data.length == 32 && abi.decode(data, (bool))))) {
+            pendingTokenWithdrawals[token][recipient] += amount;
+            emit TokenPaymentDeferred(token, recipient, amount);
         }
     }
 
@@ -583,6 +664,15 @@ contract OrderContract is ReentrancyGuard {
         emit WithdrawalClaimed(msg.sender, to, amount);
     }
 
+    function withdrawToken(address token, address to) external nonReentrant {
+        require(token != address(0) && to != address(0), "Invalid address");
+        uint256 amount = pendingTokenWithdrawals[token][msg.sender];
+        require(amount > 0, "Nothing to withdraw");
+        pendingTokenWithdrawals[token][msg.sender] = 0;
+        IERC20(token).safeTransfer(to, amount);
+        emit TokenWithdrawalClaimed(token, msg.sender, to, amount);
+    }
+
     /**
      * @notice 提取协议费
      */
@@ -593,6 +683,15 @@ contract OrderContract is ReentrancyGuard {
         protocolFees = 0;
         (bool success, ) = _to.call{value: amount}("");
         require(success, "Withdraw failed");
+    }
+
+    function withdrawTokenFees(address token, address to) external onlyOwner nonReentrant {
+        require(token != address(0) && to != address(0), "Invalid address");
+        uint256 amount = tokenProtocolFees[token];
+        require(amount > 0, "No fees to withdraw");
+        tokenProtocolFees[token] = 0;
+        IERC20(token).safeTransfer(to, amount);
+        emit TokenFeesWithdrawn(token, to, amount);
     }
 
     // ============ 查询函数 ============
