@@ -1080,7 +1080,33 @@ a.brand-home:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 420px) {
+  .menu-layout {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .menu-row {
+    padding: 8px;
+    gap: 8px;
+  }
+  .menu-thumb {
+    width: 64px;
+    height: 64px;
+  }
+  .m-price {
+    font-size: 15px;
+  }
+  .qty-ctrl {
+    gap: 5px;
+  }
+  .qty-btn {
+    width: 26px;
+    height: 26px;
+  }
 }
 
 .m-price {

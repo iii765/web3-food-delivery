@@ -162,7 +162,7 @@
       `).join('');
 
       // 热门搜索（全部取自真实菜品名称）
-      const HOT_WORDS = ['宫保鸡丁', '芝士牛肉堡', '伯爵鲜奶茶', '黑松露薯条', '麻婆豆腐'];
+      const HOT_WORDS = ['宫保鸡丁', '芝士牛肉堡', '伯爵鲜奶茶', '黑松露薯条'];
       document.getElementById('hotSearchRow').innerHTML = HOT_WORDS.map(w =>
         `<button type="button" class="hot-tag" data-hot="${w}">${w}</button>`
       ).join('');
