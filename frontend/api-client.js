@@ -1,5 +1,10 @@
 // 共享前端 REST API 客户端（支持 Cookie 会话与 Bearer 兜底、XSS 转义、图片上传）
 (function (root) {
+  const BASE_PATH =
+    typeof location !== "undefined" && location.href
+      ? new URL("./", location.href).pathname.replace(/\/+$/, "")
+      : "";
+
   function esc(val) {
     return String(val ?? "")
       .replace(/&/g, "&amp;")
@@ -12,7 +17,8 @@
   function safeImgUrl(url) {
     const s = String(url ?? "").trim();
     if (!s) return "";
-    if (s.startsWith("/uploads/") && !s.includes("..")) return s;
+    if (s.startsWith("/uploads/") && !s.includes("..")) return `${BASE_PATH}${s}`;
+    if (s.startsWith("uploads/") && !s.includes("..")) return `${BASE_PATH}/${s}`;
     if (/^https?:\/\/.+/i.test(s)) return s;
     return "";
   }
@@ -24,7 +30,8 @@
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(body);
     }
-    const resp = await fetch(path, {
+    const target = path.startsWith("/") ? `${BASE_PATH}${path}` : path;
+    const resp = await fetch(target, {
       credentials: "same-origin",
       ...options,
       headers,
