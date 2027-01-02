@@ -336,4 +336,13 @@ describe("T0 前端", function () {
     expect(links[2].search).to.equal("?store=sichuan-bistro&chain=31337");
     expect(links[3].search).to.equal("?chain=31337");
   });
+
+  it("所有前端页面与脚本禁止使用严格模式不兼容的 arguments.callee", () => {
+    const frontendDir = require("node:path").resolve(__dirname, "..", "frontend");
+    for (const file of fs.readdirSync(frontendDir)) {
+      if (!/\.(html|js)$/.test(file)) continue;
+      const content = fs.readFileSync(require("node:path").join(frontendDir, file), "utf8");
+      expect(content, `${file} 不应包含 arguments.callee`).to.not.include("arguments.callee");
+    }
+  });
 });

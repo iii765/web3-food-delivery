@@ -1336,13 +1336,18 @@
       let reviewingOrderId = null;
       let mScore = 5;
       let rScore = 5;
+      const STAR_LABELS = { 1: '1 分 · 非常差', 2: '2 分 · 较差', 3: '3 分 · 一般', 4: '4 分 · 满意', 5: '5 分 · 非常满意' };
       function renderStars(containerId, val, onPick) {
         const el = document.getElementById(containerId);
         el.innerHTML = [1, 2, 3, 4, 5].map(n =>
-          `<button type="button" class="star-btn${n <= val ? ' active' : ''}" data-star="${n}">★</button>`
-        ).join('');
+          `<button type="button" class="star-btn${n <= val ? ' active' : ''}" data-star="${n}" aria-label="${n} 星">★</button>`
+        ).join('') + `<span style="font-size:12.5px;color:var(--brand);font-weight:700;margin-left:6px;align-self:center">${STAR_LABELS[val] || ''}</span>`;
         el.querySelectorAll('[data-star]').forEach(b => {
-          b.onclick = () => onPick(Number(b.dataset.star));
+          b.onclick = () => {
+            const picked = Number(b.dataset.star);
+            onPick(picked);
+            renderStars(containerId, picked, onPick);
+          };
         });
       }
       function openReviewModal(orderId) {
@@ -1355,9 +1360,9 @@
         document.getElementById('reviewRiderComment').value = '';
         const hasRider = Boolean(o.rider && !o.selfDelivery);
         document.getElementById('reviewRiderGroup').classList.toggle('hidden', !hasRider);
-        renderStars('merchantStarPicker', mScore, v => { mScore = v; renderStars('merchantStarPicker', mScore, arguments.callee); });
+        renderStars('merchantStarPicker', mScore, v => { mScore = v; });
         if (hasRider) {
-          renderStars('riderStarPicker', rScore, v => { rScore = v; renderStars('riderStarPicker', rScore, arguments.callee); });
+          renderStars('riderStarPicker', rScore, v => { rScore = v; });
         }
         document.getElementById('reviewSheetBackdrop').classList.remove('hidden');
       }
