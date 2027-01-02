@@ -211,13 +211,14 @@ describe("v4 全栈后端 REST + SQLite", function () {
     const conf = await req(`/api/orders/${oid}/confirm`, { method: "POST", token: custToken });
     expect(conf.data.order.status).to.equal("completed");
 
-    // 评价 5 星（不允许重复评价）
+    // 评价 5 星带晒图（不允许重复评价）
     const rev = await req(`/api/orders/${oid}/review`, {
       method: "POST",
       token: custToken,
-      body: { merchantScore: 5, merchantComment: "很香！", riderScore: 5, riderComment: "准时" },
+      body: { merchantScore: 5, merchantComment: "很香！", riderScore: 5, riderComment: "准时", photoUrls: [proofUp.data.url] },
     });
     expect(rev.status).to.equal(201);
+    expect(rev.data.order.review.photoUrls).to.deep.equal([proofUp.data.url]);
     const dup = await req(`/api/orders/${oid}/review`, {
       method: "POST",
       token: custToken,
@@ -225,10 +226,11 @@ describe("v4 全栈后端 REST + SQLite", function () {
     });
     expect(dup.status).to.equal(409);
 
-    // 门店实时评分与菜品销量已更新
+    // 门店实时评分、评价晒图与菜品销量已更新
     const after = await req("/api/stores/sichuan-bistro");
     expect(after.data.store.avgRating).to.equal(5);
     expect(after.data.store.ratingCount).to.equal(1);
+    expect(after.data.reviews[0].photoUrls).to.deep.equal([proofUp.data.url]);
     expect(after.data.dishes.find((d) => d.id === dish.id).salesCount).to.equal(2);
   });
 

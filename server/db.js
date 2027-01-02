@@ -387,6 +387,8 @@ function migrateSchema(db) {
 
   addColumnIfMissing(db, "users", "dispute_count", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing(db, "users", "require_delivery_code", "INTEGER NOT NULL DEFAULT 0");
+
+  addColumnIfMissing(db, "reviews", "photo_urls", "TEXT NOT NULL DEFAULT '[]'");
 }
 
 function createDb(dbPath = path.resolve(__dirname, "..", "data", "app.sqlite")) {

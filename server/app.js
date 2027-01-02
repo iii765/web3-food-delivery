@@ -396,6 +396,7 @@ function createApp(options = {}) {
             merchantComment: review.merchant_comment,
             riderScore: review.rider_score,
             riderComment: review.rider_comment,
+            photoUrls: safeJsonParse(review.photo_urls || "[]", []).map(sanitizeImageUrl).filter(Boolean),
             createdAt: review.created_at,
           }
         : null,
@@ -704,6 +705,7 @@ function createApp(options = {}) {
           merchantComment: r.merchant_comment,
           riderScore: r.rider_score,
           riderComment: r.rider_comment,
+          photoUrls: safeJsonParse(r.photo_urls || "[]", []).map(sanitizeImageUrl).filter(Boolean),
           createdAt: r.created_at,
         }));
       return sendJson(res, 200, { store: summary, dishes, reviews });
@@ -1191,9 +1193,11 @@ function createApp(options = {}) {
           riderScore = rs;
           riderComment = String(body.riderComment || "").trim().slice(0, 200);
         }
+        const rawPhotos = Array.isArray(body.photoUrls) ? body.photoUrls : [];
+        const photoUrls = rawPhotos.map(sanitizeImageUrl).filter(Boolean).slice(0, 3);
         db.prepare(
-          `INSERT INTO reviews (order_id, store_id, customer_id, rider_user_id, merchant_score, merchant_comment, rider_score, rider_comment, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO reviews (order_id, store_id, customer_id, rider_user_id, merchant_score, merchant_comment, rider_score, rider_comment, photo_urls, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           orderId,
           order.store_id,
@@ -1203,6 +1207,7 @@ function createApp(options = {}) {
           merchantComment,
           riderScore,
           riderComment,
+          JSON.stringify(photoUrls),
           Date.now()
         );
         return sendJson(res, 201, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
