@@ -1418,7 +1418,8 @@ function createApp(options = {}) {
       const auth = requireAuth(req, res, ["admin"]);
       if (!auth) return;
       autoConfirmExpiredOrders();
-      const userCount = db.prepare("SELECT COUNT(*) AS cnt FROM users").get().cnt;
+      const userCount = db.prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'customer'").get().cnt;
+      const totalAccountCount = db.prepare("SELECT COUNT(*) AS cnt FROM users").get().cnt;
       const storeRows = db.prepare("SELECT * FROM stores ORDER BY id DESC").all();
       const riderRows = db.prepare("SELECT * FROM riders ORDER BY id DESC").all();
       const orderRows = db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT 100").all();
@@ -1431,6 +1432,7 @@ function createApp(options = {}) {
       return sendJson(res, 200, {
         stats: {
           userCount,
+          totalAccountCount,
           storeCount: storeRows.length,
           riderCount: riderRows.length,
           totalOrders,

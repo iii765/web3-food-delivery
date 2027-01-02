@@ -238,6 +238,8 @@ describe("v4 全栈后端 REST + SQLite", function () {
     const adminToken = await login("admin");
     const ov = await req("/api/admin/overview", { token: adminToken });
     expect(ov.status).to.equal(200);
+    expect(ov.data.stats.userCount).to.equal(1);
+    expect(ov.data.stats.totalAccountCount).to.equal(6);
     expect(ov.data.stores).to.have.length(3);
 
     const targetStore = ov.data.stores[0];
