@@ -87,6 +87,35 @@
 - 协议费增加：`100000000000000` wei（`0.0001 MON`）
 - v2 新接口实查：`orderCount() == 1`、`protocolFees() == 100000000000000` wei、`pendingWithdrawals(ZeroAddress) == 0`、`getCustomerOrdersPage(customer, 0, 5) == [1]`，与预期完全一致。
 
+## v3 功能升级测试网验收记录（2027-01-02）
+
+- **源码基线提交**：`811c638`（堆叠分支 `feat/f1-merchant-and-fulfillment` → `feat/f2-reputation` → `feat/f3-erc20-payments` → `feat/f4-encrypted-delivery`）
+- **编译配置**：Solidity `0.8.24`，`viaIR: true`，优化器 `runs: 200`，`OrderContract` 构造参数 `7200`（2 小时配送时限），默认 `acceptTimeout = 900`、`requireRegisteredMerchant = false`、`tokens = []`（仅原生 `MON`，未部署 `MockERC20.sol`）
+- **新 v3 四合约地址**（注：`testnet.monadexplorer.com` 当前 308 重定向至 `https://testnet.monadvision.com/`）：
+  - `OrderContract`（`20514` bytes）：[`0x71003977FBb2AE4E50dd6c3Ae3dA8C6737881F3F`](https://testnet.monadexplorer.com/address/0x71003977FBb2AE4E50dd6c3Ae3dA8C6737881F3F)
+  - `MerchantRegistry`（`5899` bytes）：[`0xd05e67893B927366D5b1b943ad089dEA33C1395F`](https://testnet.monadexplorer.com/address/0xd05e67893B927366D5b1b943ad089dEA33C1395F)
+  - `ReputationRegistry`（`5182` bytes）：[`0x60D07e6f53aBD6473907ef5B50A035039210e261`](https://testnet.monadexplorer.com/address/0x60D07e6f53aBD6473907ef5B50A035039210e261)
+  - `DeliveryVault`（`4414` bytes）：[`0xef2f922538dE73f94c29a216e31E7FB5c8Ff8eea`](https://testnet.monadexplorer.com/address/0xef2f922538dE73f94c29a216e31E7FB5c8Ff8eea)
+- **前端同步与只读校验**：已写入 `frontend/config.js` 的 `"10143"` 配置块，通过 `npm run t6:check`（`部署核对通过 10143 0x71003977FBb2AE4E50dd6c3Ae3dA8C6737881F3F`），四合约链上字节码与本地编译产物完全一致，且跨合约互绑校验通过（`order.merchantRegistry == MerchantRegistry`、`order.reputationRegistry == ReputationRegistry`、`order.requireRegisteredMerchant == false`、`order.acceptTimeout == 900`、`reputation.orderContract == OrderContract`、`vault.orderContract == OrderContract`）。
+
+### 交易明细（订单 #1，本金 0.001 MON = 餐费 0.0009 + 配送费 0.0001，质押 0.01 MON）
+
+| 步骤 | 交易哈希 | 区块 | Gas | 耗时 |
+|---|---|---:|---:|---:|
+| 部署 OrderContract | [`0x5368...87c8`](https://testnet.monadexplorer.com/tx/0x53684703f211e03cb511e43238a7d1f6de24f88f8d6bc82e8605b889109287c8) | 93365830 | 4636145 | 2662 ms |
+| [1/5] 创建订单 | [`0x80aa...8732`](https://testnet.monadexplorer.com/tx/0x80aa9b3c05c5df8dec45ded5872e8277c2e9eff0f4916c81fe214391af608732) | 93366017 | 365041 | 5131 ms |
+| [2/5] 商家接单 | [`0x5d25...6c3e`](https://testnet.monadexplorer.com/tx/0x5d2598db61084f50fa829bf8f9e640dbba41ba47b8f6377f880e353572736c3e) | 93366034 | 248256 | 4352 ms |
+| [3/5] 骑手质押抢单 | [`0xfed0...e588`](https://testnet.monadexplorer.com/tx/0xfed0e6148f11a4562d88a999b4c074e720c3671210770c9e034f839e28f6e588) | 93366046 | 190352 | 4027 ms |
+| [4/5] 确认送达 | [`0x4335...5de3`](https://testnet.monadexplorer.com/tx/0x433554808f85bc7a983e7dd0e93c2f5b75864ad1f3114b7dd64df12857cc5de3) | 93366061 | 53532 | 4811 ms |
+| [5/5] 顾客确认收货 | [`0xd15e...cc26`](https://testnet.monadexplorer.com/tx/0xd15eb9d4c1f64d181e038320962d3b6563342997a6d5ecfd7241d6b01acbcc26) | 93366076 | 253181 | 5505 ms |
+
+### 链上实收与 v3 钩子复核结果
+
+- 商家实收：`810000000000000` wei（`0.00081 MON`）
+- 骑手实收：`90000000000000` wei（`0.00009 MON`）+ 退还质押 `10000000000000000` wei（`0.01 MON`）
+- 协议费增加：`100000000000000` wei（`0.0001 MON`）
+- v3 状态与 `ReputationRegistry` 钩子实查：`orderCount() == 1`、`protocolFees() == 100000000000000` wei、`pendingWithdrawals(ZeroAddress) == 0`、商家（`0x9D1Df60dCD8258C023286E1dB725042b1E772435`）`acceptedCount == 1 / completedCount == 1 / timeoutCount == 0 / disputeCount == 0`、骑手（`0x3AcC3F2F7f11077444984ec81a8F0bc96D5BB5ce`）`completedCount == 1 / abandonedCount == 0 / timeoutCount == 0 / disputeCount == 0`，与预期完全一致。
+
 ## 1. 部署前准备
 
 - [ ] 准备一个**专用部署钱包**，不要用主钱包私钥
@@ -140,3 +169,4 @@ curl -s -X POST https://testnet-rpc.monad.xyz \
 | 部署日期未知 | Monad 10143 | 0xC2f42082b16b4c06a0020a9a4cCDf555EF8c59de | `5a5f5d2` 字节码匹配 | 旧版，部署提交未记录 |
 | 2026-12-17 | Monad 10143 | 0x21626a9980D22B389A93CC7367ad3CAf51F986c4 | `2d0c8ac` | T6 新版部署并完成 5 步真实订单核对（`protocolFees` = `0.0001 MON`） |
 | 2026-12-25 | Monad 10143 | 0x200aC08Dc70453fDEafC5f3c17b31B1E09783149 | `cc926d8` | v2 安全升级部署并完成 5 步实链与新接口核对（`protocolFees` = `0.0001 MON`） |
+| 2027-01-02 | Monad 10143 | 0x71003977FBb2AE4E50dd6c3Ae3dA8C6737881F3F | `811c638` | v3 四合约升级部署（附 `MerchantRegistry` `0xd05e...395F`、`ReputationRegistry` `0x60D0...e261`、`DeliveryVault` `0xef2f...8eea`），完成 5 步实链与信誉钩子核对（`protocolFees` = `0.0001 MON`） |

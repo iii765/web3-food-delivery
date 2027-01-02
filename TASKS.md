@@ -189,3 +189,4 @@
 | 里程碑 B · v2 安全升级 | 已完成并部署 Monad Testnet（`0x200a...3149`） | feat/v2-contract-security | `cc926d8`（含部署归档提交） | 63 passing + Monad 10143 v2 实链与新接口验收通过 |
 | 里程碑 C · 店铺菜单点餐 UI | 已完成并合并 `main` | feat/c-storefront-ui | `b29be12` | 64 passing |
 | 里程碑 D · GitHub Pages 公网部署 | 已配置工作流并发布至 `https://iii765.github.io/web3-food-delivery/` | feat/d-github-pages | 本轮提交 | 65 passing + Actions 自动部署 |
+| v3 功能升级（F1–F4） | 已部署 Monad Testnet 四合约（`OrderContract` `0x7100...1F3F`）并完成 5 步实链与钩子验收 | feat/f4-encrypted-delivery | `811c638`（含本轮部署归档提交） | 88 passing + Monad 10143 v3 实链与信誉钩子核对通过 |
