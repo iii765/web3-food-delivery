@@ -218,7 +218,6 @@ function createApp(options = {}) {
   const uploadsDir = options.uploadsDir || path.resolve(rootDir, "data", "uploads");
   const frontendDir = options.frontendDir || path.resolve(rootDir, "frontend");
   const autoConfirmMs = options.autoConfirmMs !== undefined ? Number(options.autoConfirmMs) : 2 * 60 * 60 * 1000;
-  const highValueWei = parseAmountWei("0.1");
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   const db = createDb(dbPath);
@@ -334,9 +333,6 @@ function createApp(options = {}) {
     const isOrderCustomer = Boolean(viewer && viewer.id === row.customer_id);
     const isOrderMerchant = Boolean(viewer && viewer.id === row.merchant_user_id);
     const isAdmin = viewerRole === "admin";
-    let isHighValue = false;
-    try { isHighValue = parseAmountWei(row.food_amount) >= highValueWei; } catch {}
-    const deliveryCodeRequired = Boolean((customer && customer.require_delivery_code) || isHighValue);
     const evidenceUrls = safeJsonParse(row.dispute_evidence_urls || "[]", []);
 
     return {
@@ -373,8 +369,8 @@ function createApp(options = {}) {
       status: row.status,
       selfDelivery: Boolean(row.self_delivery),
       pickupCode: (isOrderMerchant || isAdmin) ? (row.pickup_code || "") : undefined,
-      deliveryCode: (isOrderCustomer || isAdmin) ? (row.delivery_code || "") : undefined,
-      deliveryCodeRequired,
+      deliveryCode: undefined,
+      deliveryCodeRequired: false,
       pickedUpAt: row.picked_up_at || null,
       rejectReason: row.reject_reason || "",
       deliveryProofUrl: sanitizeImageUrl(row.delivery_proof_url),
@@ -1111,26 +1107,14 @@ function createApp(options = {}) {
         if (!canDeliver) return sendJson(res, 403, { error: "仅本单配送方可执行送达" });
         if (order.status !== "delivering") return sendJson(res, 400, { error: "当前订单不在配送中" });
         const body = await readJsonBody(req);
-        const deliveryCode = String(body.deliveryCode || "").trim();
         const proofUrl = sanitizeImageUrl(body.proofUrl);
 
         if (isRider && !order.self_delivery && order.pickup_code && !order.picked_up_at) {
           return sendJson(res, 400, { error: "请先输入取餐码完成取餐确认" });
         }
 
-        const custRow = db.prepare("SELECT require_delivery_code FROM users WHERE id = ?").get(order.customer_id);
-        let isHighValue = false;
-        try { isHighValue = parseAmountWei(order.food_amount) >= highValueWei; } catch {}
-        const strict = Boolean((custRow && custRow.require_delivery_code) || isHighValue);
-
-        if (deliveryCode) {
-          if (order.delivery_code && deliveryCode !== order.delivery_code) {
-            return sendJson(res, 400, { error: "收货码不正确，请向顾客核对 4 位口令" });
-          }
-        } else if (strict && !isAdmin) {
-          return sendJson(res, 400, { error: "本单为高价值或风控订单，必须核验顾客 4 位收货码" });
-        } else if (!proofUrl && !isAdmin) {
-          return sendJson(res, 400, { error: "无接触配送请上传送达现场照片，或输入顾客 4 位收货码" });
+        if (isRider && !order.self_delivery && !proofUrl) {
+          return sendJson(res, 400, { error: "请先拍摄并上传送达现场照片，再点击确认已送达" });
         }
 
         const now = Date.now();
@@ -1165,15 +1149,9 @@ function createApp(options = {}) {
           "UPDATE orders SET status = 'disputed', dispute_category = ?, dispute_reason = ?, dispute_evidence_urls = ? WHERE id = ?"
         ).run(category, reason, JSON.stringify(evidenceUrls), orderId);
 
-        let customerStrictTriggered = false;
         let storeCircuitBreaker = false;
         if (isCustomer) {
           db.prepare("UPDATE users SET dispute_count = dispute_count + 1 WHERE id = ?").run(auth.user.id);
-          const u = db.prepare("SELECT dispute_count FROM users WHERE id = ?").get(auth.user.id);
-          if (u && u.dispute_count >= 2) {
-            db.prepare("UPDATE users SET require_delivery_code = 1 WHERE id = ?").run(auth.user.id);
-            customerStrictTriggered = true;
-          }
         }
         if (category === "food_safety") {
           db.prepare("UPDATE stores SET food_safety_flags = food_safety_flags + 1 WHERE id = ?").run(order.store_id);
@@ -1184,7 +1162,7 @@ function createApp(options = {}) {
           }
         }
         return sendJson(res, 200, {
-          customerStrictTriggered,
+          customerStrictTriggered: false,
           storeCircuitBreaker,
           order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user),
         });

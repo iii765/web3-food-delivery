@@ -1191,10 +1191,7 @@
           const canConfirm = o.status === 'delivered';
           const canReview = o.status === 'completed' && !o.review;
           const canDispute = ['accepted', 'delivering', 'delivered', 'completed'].includes(o.status);
-          const showDeliveryCode = ['pending', 'accepted', 'delivering'].includes(o.status) && o.deliveryCode && o.deliveryCodeRequired;
-          const codeHtml = showDeliveryCode
-            ? `<div class="code-pill">收货口令 <strong>${esc(o.deliveryCode)}</strong><span style="font-weight:500">（本单须当面口令核销）</span></div>`
-            : '';
+          const codeHtml = '';
           const proofHtml = o.deliveryProofUrl
             ? `<div class="proof-thumb-row"><a href="${esc(o.deliveryProofUrl)}" target="_blank" rel="noopener"><img class="proof-thumb" src="${esc(o.deliveryProofUrl)}" alt="送达照片" /></a><span style="font-size:11.5px;color:var(--muted);align-self:center">骑手送达现场留证</span></div>`
             : '';
@@ -1328,7 +1325,6 @@
           document.getElementById('disputeSheetBackdrop').classList.add('hidden');
           const notes = [];
           if (res.storeCircuitBreaker) notes.push('该门店已触发食安熔断暂停营业');
-          if (res.customerStrictTriggered) notes.push('后续订单将启用当面口令签收');
           showToast(`售后申请已提交${notes.length ? '（' + notes.join('；') + '）' : ''}`);
           await loadOrders();
         } catch (err) {

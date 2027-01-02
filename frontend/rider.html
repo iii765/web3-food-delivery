@@ -351,7 +351,7 @@
 
       function getDraft(oid) {
         const key = String(oid);
-        if (!riderDrafts.has(key)) riderDrafts.set(key, { pickupCode: '', deliveryCode: '', proofUrl: '' });
+        if (!riderDrafts.has(key)) riderDrafts.set(key, { pickupCode: '', proofUrl: '' });
         return riderDrafts.get(key);
       }
 
@@ -405,11 +405,8 @@
                   </div>` : `
                   <div class="inline-action-box">
                     <div style="font-size:12.5px;font-weight:700;color:var(--success)">✓ 已核码取餐 · 第二步：完成送达</div>
-                    <div style="font-size:12px;color:var(--muted)">${o.deliveryCodeRequired
-                      ? '本单为高额或风控订单，须核验顾客 4 位收货码（也可顺带拍照留证）'
-                      : '餐品送到后，请拍一张门口/外卖柜照片留给顾客查看，即可确认已送达'}</div>
+                    <div style="font-size:12px;color:var(--muted)">餐品送到后，请先拍摄并上传送达现场照片，再点击确认已送达</div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                      ${o.deliveryCodeRequired ? `<input class="form-input num" id="deliveryCode-${o.id}" data-draft-delivery="${o.id}" value="${esc(draft.deliveryCode)}" placeholder="顾客 4 位收货码" maxlength="4" style="width:160px" />` : ''}
                       <label class="upload-btn-label${uploaded ? ' uploaded' : ''}" id="proofLabel-${o.id}">
                         ${camIcon}
                         <span id="proofLabelText-${o.id}">${uploaded ? '已上传送达照片（点此重拍）' : '拍摄 / 上传送达照片'}</span>
@@ -442,11 +439,6 @@
           deliveringEl.querySelectorAll('[data-draft-pickup]').forEach(input => {
             input.addEventListener('input', () => {
               getDraft(input.dataset.draftPickup).pickupCode = input.value;
-            });
-          });
-          deliveringEl.querySelectorAll('[data-draft-delivery]').forEach(input => {
-            input.addEventListener('input', () => {
-              getDraft(input.dataset.draftDelivery).deliveryCode = input.value;
             });
           });
           deliveringEl.querySelectorAll('[data-pickup]').forEach(btn => {
@@ -510,11 +502,14 @@
           deliveringEl.querySelectorAll('[data-deliver]').forEach(btn => {
             btn.onclick = async () => {
               const oid = btn.dataset.deliver;
-              const deliveryCode = (document.getElementById(`deliveryCode-${oid}`)?.value || getDraft(oid).deliveryCode || '').trim();
               const proofUrl = (document.getElementById(`proofUrl-${oid}`)?.value || getDraft(oid).proofUrl || '').trim();
+              if (!proofUrl) {
+                showToast('请先点击「拍摄 / 上传送达照片」上传送达照片');
+                return;
+              }
               try {
                 const o = myOrders.find(x => String(x.id) === oid);
-                await api.deliverOrder(oid, { deliveryCode, proofUrl });
+                await api.deliverOrder(oid, { proofUrl });
                 riderDrafts.delete(String(oid));
                 if (o && o.paymentMode === 'web3' && o.chainOrderId && contract) {
                   try { await (await contract.confirmDelivery(o.chainOrderId)).wait(); } catch {}

@@ -191,10 +191,12 @@ describe("v4 全栈后端 REST + SQLite", function () {
     expect(okPickup.status).to.equal(200);
     expect(okPickup.data.order.pickedUpAt).to.be.a("number");
 
-    // 餐费 0.024 < 0.1 属普通订单：无需强填收货码，上传送达照片即可完成送达
+    // 所有骑手配送均须上传送达现场照片，无需收货码
     expect(okPickup.data.order.deliveryCodeRequired).to.equal(false);
+    expect(okPickup.data.order.deliveryCode).to.equal(undefined);
     const noProof = await req(`/api/orders/${oid}/deliver`, { method: "POST", token: rToken, body: {} });
     expect(noProof.status).to.equal(400);
+    expect(noProof.data.error).to.include("请先拍摄并上传送达现场照片");
     const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     const proofUp = await req("/api/upload", { method: "POST", token: rToken, body: { dataUrl: tinyPng } });
     const deliv = await req(`/api/orders/${oid}/deliver`, {
@@ -321,20 +323,25 @@ describe("v4 全栈后端 REST + SQLite", function () {
     expect(spill.data.order.status).to.equal("disputed");
     expect(spill.data.order.disputeCategory).to.equal("rider_incident");
 
-    // 高价值订单（>= 0.1）必须核验顾客 4 位收货码（即使已传照片）
+    // 高价值订单（>= 0.1）同样取消收货码，统一强制要求上传送达照片
     const hiOrder = await req("/api/orders", {
       method: "POST",
       token: custToken,
       body: { storeId: "burger-lab", items: [{ dishId: beef.id, qty: 6 }], addressId: addrs.data.addresses[0].id }, // 0.108
     });
-    expect(hiOrder.data.order.deliveryCodeRequired).to.equal(true);
+    expect(hiOrder.data.order.deliveryCodeRequired).to.equal(false);
+    expect(hiOrder.data.order.deliveryCode).to.equal(undefined);
     const hiAcc = await req(`/api/orders/${hiOrder.data.order.id}/accept`, { method: "POST", token: mToken });
     await req("/api/rider/deposit", { method: "POST", token: rToken, body: { amount: "0.05" } });
     await req(`/api/orders/${hiOrder.data.order.id}/claim`, { method: "POST", token: rToken });
     await req(`/api/orders/${hiOrder.data.order.id}/pickup`, { method: "POST", token: rToken, body: { pickupCode: hiAcc.data.order.pickupCode } });
-    expect((await req(`/api/orders/${hiOrder.data.order.id}/deliver`, { method: "POST", token: rToken, body: {} })).status).to.equal(400);
+    const hiNoProof = await req(`/api/orders/${hiOrder.data.order.id}/deliver`, { method: "POST", token: rToken, body: {} });
+    expect(hiNoProof.status).to.equal(400);
+    expect(hiNoProof.data.error).to.include("请先拍摄并上传送达现场照片");
+    const hiPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const hiUp = await req("/api/upload", { method: "POST", token: rToken, body: { dataUrl: hiPng } });
     expect((await req(`/api/orders/${hiOrder.data.order.id}/deliver`, {
-      method: "POST", token: rToken, body: { deliveryCode: hiOrder.data.order.deliveryCode },
+      method: "POST", token: rToken, body: { proofUrl: hiUp.data.url },
     })).status).to.equal(200);
   });
 
@@ -397,7 +404,7 @@ describe("v4 全栈后端 REST + SQLite", function () {
         method: "POST", token: cTok,
         body: { category: "food_safety", reason: "餐品变质" },
       });
-      expect(d2.data.customerStrictTriggered).to.equal(true);
+      expect(d2.data.customerStrictTriggered).to.equal(false);
       expect(d2.data.storeCircuitBreaker).to.equal(true);
       expect((await aReq("/api/stores")).data.stores.some((st) => st.slug === "sichuan-bistro")).to.equal(false);
     } finally {
