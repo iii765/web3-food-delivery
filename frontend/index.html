@@ -46,9 +46,6 @@
         <button type="button" class="search-clear hidden" id="searchClearBtn" aria-label="清空搜索"></button>
         <button type="submit" class="search-submit">搜索</button>
       </form>
-
-      <!-- 热门搜索词 -->
-      <div class="hot-search-row" id="hotSearchRow" aria-label="热门搜索"></div>
     </div>
   </header>
 
@@ -199,11 +196,6 @@
           <span>${c.label}</span>
         </button>
       `).join('');
-
-      const HOT_WORDS = ['宫保鸡丁', '芝士牛肉堡', '伯爵鲜奶茶', '黑松露薯条'];
-      document.getElementById('hotSearchRow').innerHTML = HOT_WORDS.map(w =>
-        `<button type="button" class="hot-tag" data-hot="${w}">${w}</button>`
-      ).join('');
 
       function thumbTag(item, store, className) {
         const fallback = art.getDishThumb(
@@ -385,9 +377,11 @@
           syncAccountUI();
           if (currentUser) {
             const addrRes = await api.getAddresses();
-            const def = (addrRes.addresses || [])[0];
-            if (def) {
-              document.getElementById('locationText').textContent = def.addressLine.slice(0, 12) + (def.addressLine.length > 12 ? '…' : '');
+            const addrList = addrRes.addresses || [];
+            const activeId = api.getActiveAddressId(currentUser.id);
+            const activeAddr = addrList.find(a => a.id === activeId) || addrList[0];
+            if (activeAddr) {
+              document.getElementById('locationText').textContent = activeAddr.addressLine.slice(0, 12) + (activeAddr.addressLine.length > 12 ? '…' : '');
             }
           }
         } catch {
@@ -457,12 +451,6 @@
         searchInput.value = '';
         applySearch('');
         searchInput.focus();
-      });
-      document.querySelectorAll('.hot-tag').forEach(btn => {
-        btn.addEventListener('click', () => {
-          searchInput.value = btn.dataset.hot;
-          applySearch(btn.dataset.hot);
-        });
       });
 
       // 弹层：支付保障说明

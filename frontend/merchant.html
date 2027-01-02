@@ -130,7 +130,11 @@
             </div>
             <input class="form-input" id="dishDescInput" placeholder="菜品简介（选填）" />
             <div class="upload-row">
-              <input type="file" id="dishImageFile" accept="image/png,image/jpeg,image/webp" style="font-size:12.5px" />
+              <label class="upload-btn-label" id="dishUploadLabel">
+                <span id="dishCamIcon"></span>
+                <span>上传菜品实拍图</span>
+                <input type="file" id="dishImageFile" accept="image/png,image/jpeg,image/webp" />
+              </label>
               <input class="form-input" id="dishImageUrlInput" placeholder="或填写图片地址（自动回填上传 URL）" style="flex:1;min-width:180px" />
               <img id="dishImagePreview" class="upload-preview hidden" alt="预览" />
             </div>
@@ -242,6 +246,8 @@
       document.getElementById('navHomeIcon').innerHTML = art.icon('home', 20);
       document.getElementById('navMerchantIcon').innerHTML = art.icon('store', 20);
       document.getElementById('navRiderIcon').innerHTML = art.icon('rider', 20);
+      const dishCam = document.getElementById('dishCamIcon');
+      if (dishCam) dishCam.innerHTML = art.icon('camera', 17);
 
       let currentUser = null;
       let storeInfo = null;
@@ -347,7 +353,10 @@
             document.getElementById('merchantUserBadge').classList.remove('hidden');
             document.getElementById('merchantLogoutBtn').classList.remove('hidden');
             await Promise.all([loadStore(), loadDishes(), loadOrders()]);
-            if (!pollTimer) pollTimer = setInterval(() => { if (currentUser) loadOrders(); }, 6000);
+            if (!pollTimer) pollTimer = setInterval(() => {
+              const ordersPane = document.getElementById('mPaneOrders');
+              if (currentUser && !(ordersPane && ordersPane.contains(document.activeElement))) loadOrders();
+            }, 6000);
             return;
           }
         } catch {}

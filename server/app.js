@@ -218,7 +218,7 @@ function createApp(options = {}) {
   const uploadsDir = options.uploadsDir || path.resolve(rootDir, "data", "uploads");
   const frontendDir = options.frontendDir || path.resolve(rootDir, "frontend");
   const autoConfirmMs = options.autoConfirmMs !== undefined ? Number(options.autoConfirmMs) : 2 * 60 * 60 * 1000;
-  const highValueWei = parseAmountWei("0.02");
+  const highValueWei = parseAmountWei("0.1");
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   const db = createDb(dbPath);

@@ -188,6 +188,7 @@
       let riderProfile = null;
       let poolOrders = [];
       let myOrders = [];
+      const riderDrafts = new Map();
       let authMode = 'login';
       let pollTimer = null;
 
@@ -284,8 +285,8 @@
             document.getElementById('riderUserBadge').textContent = currentUser.displayName || currentUser.username;
             document.getElementById('riderUserBadge').classList.remove('hidden');
             document.getElementById('riderLogoutBtn').classList.remove('hidden');
-            await Promise.all([loadProfile(), refreshOrders()]);
-            if (!pollTimer) pollTimer = setInterval(() => { if (currentUser) refreshOrders(); }, 5000);
+            await Promise.all([loadProfile(), refreshOrders(false)]);
+            if (!pollTimer) pollTimer = setInterval(() => { if (currentUser) refreshOrders(true); }, 5000);
             return;
           }
         } catch {}
@@ -339,16 +340,22 @@
         } catch (e) { showToast(e.message); }
       });
 
-      async function refreshOrders() {
+      async function refreshOrders(fromPoll = false) {
         try {
           const [poolRes, myRes] = await Promise.all([api.getRiderPool(), api.getOrders()]);
           poolOrders = poolRes.orders || [];
           myOrders = myRes.orders || [];
-          renderOrders();
+          renderOrders(fromPoll);
         } catch {}
       }
 
-      function renderOrders() {
+      function getDraft(oid) {
+        const key = String(oid);
+        if (!riderDrafts.has(key)) riderDrafts.set(key, { pickupCode: '', deliveryCode: '', proofUrl: '' });
+        return riderDrafts.get(key);
+      }
+
+      function renderOrders(fromPoll = false) {
         const delivering = myOrders.filter(o => o.status === 'delivering');
         const history = myOrders.filter(o => ['delivered', 'completed', 'cancelled', 'disputed'].includes(o.status));
 
@@ -378,47 +385,146 @@
             }).join('')
           : '<div class="empty-state">当前抢单大厅暂无待接订单</div>';
 
-        document.getElementById('deliveringOrders').innerHTML = delivering.length
-          ? delivering.map(o => {
-              const picked = Boolean(o.pickedUpAt);
-              const pickupBox = !picked ? `
-                <div class="inline-action-box">
-                  <div style="font-size:12.5px;font-weight:700;color:var(--text)">第一步：到店核对封签并输入 4 位取餐码</div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap">
-                    <input class="form-input num" id="pickupCode-${o.id}" placeholder="向商家索取 4 位取餐码" maxlength="4" style="width:180px" />
-                    <button type="button" class="btn btn-sm btn-accept" data-pickup="${o.id}">确认已取餐</button>
-                    <button type="button" class="btn btn-sm btn-ghost" data-release="${o.id}">未取餐免责转单</button>
-                  </div>
-                </div>` : `
-                <div class="inline-action-box">
-                  <div style="font-size:12.5px;font-weight:700;color:var(--success)">✓ 已核码取餐 · 第二步：完成送达验证</div>
-                  <div style="font-size:12px;color:var(--muted)">${o.deliveryCodeRequired ? '本单为高价值或风控订单，必须输入顾客 4 位收货码' : '输入顾客 4 位收货码，或上传无接触送达现场照片'}</div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                    <input class="form-input num" id="deliveryCode-${o.id}" placeholder="顾客 4 位收货码" maxlength="4" style="width:160px" />
-                    <input type="file" id="proofFile-${o.id}" data-proof-upload="${o.id}" accept="image/png,image/jpeg,image/webp" style="font-size:12px;max-width:190px" />
-                    <input type="hidden" id="proofUrl-${o.id}" value="" />
-                    <button type="button" class="btn btn-sm btn-deliver" data-deliver="${o.id}">确认已送达</button>
-                  </div>
-                  <div id="proofPreview-${o.id}" class="proof-thumb-row"></div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed var(--line)">
-                    <button type="button" class="btn btn-sm btn-ghost" data-incident="${o.id}" style="color:var(--danger)">上报意外 / 洒餐（转保障基金处理）</button>
-                  </div>
-                </div>`;
-              return `
-            <div class="order-item">
-              <div class="order-item-header">
-                <span class="order-id">${esc(o.storeName)} · ${esc(o.orderNo)}</span>
-                <span class="status-badge status-Delivering">${picked ? '配送中（已取餐）' : '待到店取餐'}</span>
-              </div>
-              <div class="order-meta">
-                收货人：${esc(o.addressSnapshot?.recipientName || '')} · ${esc(o.addressSnapshot?.phone || '')}<br>
-                送达地址：${esc(o.addressSnapshot?.addressLine || '')}<br>
-                配送费：${esc(o.deliveryFee)} ${esc(o.currency)} ${o.note ? `· 备注：${esc(o.note)}` : ''}
-              </div>
-              ${pickupBox}
-            </div>`;
-            }).join('')
-          : '<div class="empty-state">暂无配送中订单</div>';
+        const deliveringEl = document.getElementById('deliveringOrders');
+        const hasFocusInDelivering = fromPoll && deliveringEl && deliveringEl.contains(document.activeElement);
+        if (!hasFocusInDelivering) {
+          deliveringEl.innerHTML = delivering.length
+            ? delivering.map(o => {
+                const picked = Boolean(o.pickedUpAt);
+                const draft = getDraft(o.id);
+                const uploaded = Boolean(draft.proofUrl);
+                const camIcon = art.icon('camera', 17);
+                const pickupBox = !picked ? `
+                  <div class="inline-action-box">
+                    <div style="font-size:12.5px;font-weight:700;color:var(--text)">第一步：到店核对封签并输入 4 位取餐码</div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                      <input class="form-input num" id="pickupCode-${o.id}" data-draft-pickup="${o.id}" value="${esc(draft.pickupCode)}" placeholder="向商家索取 4 位取餐码" maxlength="4" style="width:180px" />
+                      <button type="button" class="btn btn-sm btn-accept" data-pickup="${o.id}">确认已取餐</button>
+                      <button type="button" class="btn btn-sm btn-ghost" data-release="${o.id}">未取餐免责转单</button>
+                    </div>
+                  </div>` : `
+                  <div class="inline-action-box">
+                    <div style="font-size:12.5px;font-weight:700;color:var(--success)">✓ 已核码取餐 · 第二步：完成送达</div>
+                    <div style="font-size:12px;color:var(--muted)">${o.deliveryCodeRequired
+                      ? '本单为高额或风控订单，须核验顾客 4 位收货码（也可顺带拍照留证）'
+                      : '餐品送到后，请拍一张门口/外卖柜照片留给顾客查看，即可确认已送达'}</div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                      ${o.deliveryCodeRequired ? `<input class="form-input num" id="deliveryCode-${o.id}" data-draft-delivery="${o.id}" value="${esc(draft.deliveryCode)}" placeholder="顾客 4 位收货码" maxlength="4" style="width:160px" />` : ''}
+                      <label class="upload-btn-label${uploaded ? ' uploaded' : ''}" id="proofLabel-${o.id}">
+                        ${camIcon}
+                        <span id="proofLabelText-${o.id}">${uploaded ? '已上传送达照片（点此重拍）' : '拍摄 / 上传送达照片'}</span>
+                        <input type="file" id="proofFile-${o.id}" data-proof-upload="${o.id}" accept="image/png,image/jpeg,image/webp" capture="environment" />
+                      </label>
+                      <input type="hidden" id="proofUrl-${o.id}" value="${esc(draft.proofUrl)}" />
+                      <button type="button" class="btn btn-sm btn-deliver" data-deliver="${o.id}">确认已送达</button>
+                    </div>
+                    <div id="proofPreview-${o.id}" class="proof-thumb-row">${uploaded ? `<img class="proof-thumb" src="${esc(draft.proofUrl)}" alt="送达照片" />` : ''}</div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed var(--line)">
+                      <button type="button" class="btn btn-sm btn-ghost" data-incident="${o.id}" style="color:var(--danger)">上报意外 / 洒餐（转保障基金处理）</button>
+                    </div>
+                  </div>`;
+                return `
+              <div class="order-item">
+                <div class="order-item-header">
+                  <span class="order-id">${esc(o.storeName)} · ${esc(o.orderNo)}</span>
+                  <span class="status-badge status-Delivering">${picked ? '配送中（已取餐）' : '待到店取餐'}</span>
+                </div>
+                <div class="order-meta">
+                  收货人：${esc(o.addressSnapshot?.recipientName || '')} · ${esc(o.addressSnapshot?.phone || '')}<br>
+                  送达地址：${esc(o.addressSnapshot?.addressLine || '')}<br>
+                  配送费：${esc(o.deliveryFee)} ${esc(o.currency)} ${o.note ? `· 备注：${esc(o.note)}` : ''}
+                </div>
+                ${pickupBox}
+              </div>`;
+              }).join('')
+            : '<div class="empty-state">暂无配送中订单</div>';
+
+          deliveringEl.querySelectorAll('[data-draft-pickup]').forEach(input => {
+            input.addEventListener('input', () => {
+              getDraft(input.dataset.draftPickup).pickupCode = input.value;
+            });
+          });
+          deliveringEl.querySelectorAll('[data-draft-delivery]').forEach(input => {
+            input.addEventListener('input', () => {
+              getDraft(input.dataset.draftDelivery).deliveryCode = input.value;
+            });
+          });
+          deliveringEl.querySelectorAll('[data-pickup]').forEach(btn => {
+            btn.onclick = async () => {
+              const oid = btn.dataset.pickup;
+              const code = (document.getElementById(`pickupCode-${oid}`)?.value || getDraft(oid).pickupCode || '').trim();
+              try {
+                await api.pickupOrder(oid, code);
+                getDraft(oid).pickupCode = '';
+                showToast('取餐核验成功，请注意配送安全');
+                await refreshOrders();
+              } catch (e) { showToast(e.message); }
+            };
+          });
+          deliveringEl.querySelectorAll('[data-release]').forEach(btn => {
+            btn.onclick = async () => {
+              const oid = btn.dataset.release;
+              const reason = prompt('未取餐免责转单原因（例如：临时车辆故障）', '临时车辆故障');
+              if (reason === null) return;
+              try {
+                await api.reportIncident(oid, { type: '未取餐转单', note: reason || '无法前往取餐' });
+                riderDrafts.delete(String(oid));
+                showToast('已免责释放订单回抢单池');
+                await refreshOrders();
+              } catch (e) { showToast(e.message); }
+            };
+          });
+          deliveringEl.querySelectorAll('[data-proof-upload]').forEach(input => {
+            input.addEventListener('change', async () => {
+              const oid = input.dataset.proofUpload;
+              const file = input.files && input.files[0];
+              if (!file) return;
+              try {
+                const res = await api.uploadImage(file);
+                getDraft(oid).proofUrl = res.url;
+                const urlInput = document.getElementById(`proofUrl-${oid}`);
+                if (urlInput) urlInput.value = res.url;
+                const prev = document.getElementById(`proofPreview-${oid}`);
+                if (prev) prev.innerHTML = `<img class="proof-thumb" src="${esc(res.url)}" alt="送达照片" />`;
+                const label = document.getElementById(`proofLabel-${oid}`);
+                const labelText = document.getElementById(`proofLabelText-${oid}`);
+                if (label) label.classList.add('uploaded');
+                if (labelText) labelText.textContent = '已上传送达照片（点此重拍）';
+                showToast('送达照片已上传');
+              } catch (e) { showToast(e.message); }
+            });
+          });
+          deliveringEl.querySelectorAll('[data-incident]').forEach(btn => {
+            btn.onclick = async () => {
+              const oid = btn.dataset.incident;
+              const note = prompt('请说明意外情况（如：雨天滑倒洒餐、车辆爆胎），平台将按保障基金审核处理');
+              if (!note || !note.trim()) return;
+              try {
+                await api.reportIncident(oid, { type: '餐品毁损/意外', note: note.trim() });
+                riderDrafts.delete(String(oid));
+                showToast('已上报异常并冻结结算，等待平台核实');
+                await Promise.all([loadProfile(), refreshOrders()]);
+              } catch (e) { showToast(e.message); }
+            };
+          });
+          deliveringEl.querySelectorAll('[data-deliver]').forEach(btn => {
+            btn.onclick = async () => {
+              const oid = btn.dataset.deliver;
+              const deliveryCode = (document.getElementById(`deliveryCode-${oid}`)?.value || getDraft(oid).deliveryCode || '').trim();
+              const proofUrl = (document.getElementById(`proofUrl-${oid}`)?.value || getDraft(oid).proofUrl || '').trim();
+              try {
+                const o = myOrders.find(x => String(x.id) === oid);
+                await api.deliverOrder(oid, { deliveryCode, proofUrl });
+                riderDrafts.delete(String(oid));
+                if (o && o.paymentMode === 'web3' && o.chainOrderId && contract) {
+                  try { await (await contract.confirmDelivery(o.chainOrderId)).wait(); } catch {}
+                }
+                showToast('已标记送达，到期未申诉将自动确认结算');
+                await refreshOrders();
+              } catch (e) { showToast(e.message); }
+            };
+          });
+        }
 
         document.getElementById('historyOrders').innerHTML = history.length
           ? history.map(o => {
@@ -441,69 +547,6 @@
             try {
               await api.claimOrder(btn.dataset.claim);
               showToast('抢单成功！到店后请向商家核对 4 位取餐码');
-              await refreshOrders();
-            } catch (e) { showToast(e.message); }
-          };
-        });
-        document.querySelectorAll('[data-pickup]').forEach(btn => {
-          btn.onclick = async () => {
-            const oid = btn.dataset.pickup;
-            const code = (document.getElementById(`pickupCode-${oid}`)?.value || '').trim();
-            try {
-              await api.pickupOrder(oid, code);
-              showToast('取餐核验成功，请注意配送安全');
-              await refreshOrders();
-            } catch (e) { showToast(e.message); }
-          };
-        });
-        document.querySelectorAll('[data-release]').forEach(btn => {
-          btn.onclick = async () => {
-            const reason = prompt('未取餐免责转单原因（例如：临时车辆故障）', '临时车辆故障');
-            if (reason === null) return;
-            try {
-              await api.reportIncident(btn.dataset.release, { type: '未取餐转单', note: reason || '无法前往取餐' });
-              showToast('已免责释放订单回抢单池');
-              await refreshOrders();
-            } catch (e) { showToast(e.message); }
-          };
-        });
-        document.querySelectorAll('[data-proof-upload]').forEach(input => {
-          input.addEventListener('change', async () => {
-            const oid = input.dataset.proofUpload;
-            const file = input.files && input.files[0];
-            if (!file) return;
-            try {
-              const res = await api.uploadImage(file);
-              document.getElementById(`proofUrl-${oid}`).value = res.url;
-              document.getElementById(`proofPreview-${oid}`).innerHTML = `<img class="proof-thumb" src="${esc(res.url)}" alt="送达照片" />`;
-              showToast('送达照片已上传');
-            } catch (e) { showToast(e.message); }
-          });
-        });
-        document.querySelectorAll('[data-incident]').forEach(btn => {
-          btn.onclick = async () => {
-            const oid = btn.dataset.incident;
-            const note = prompt('请说明意外情况（如：雨天滑倒洒餐、车辆爆胎），平台将按保障基金审核处理');
-            if (!note || !note.trim()) return;
-            try {
-              await api.reportIncident(oid, { type: '餐品毁损/意外', note: note.trim() });
-              showToast('已上报异常并冻结结算，等待平台核实');
-              await Promise.all([loadProfile(), refreshOrders()]);
-            } catch (e) { showToast(e.message); }
-          };
-        });
-        document.querySelectorAll('[data-deliver]').forEach(btn => {
-          btn.onclick = async () => {
-            const oid = btn.dataset.deliver;
-            const deliveryCode = (document.getElementById(`deliveryCode-${oid}`)?.value || '').trim();
-            const proofUrl = (document.getElementById(`proofUrl-${oid}`)?.value || '').trim();
-            try {
-              const o = myOrders.find(x => String(x.id) === oid);
-              await api.deliverOrder(oid, { deliveryCode, proofUrl });
-              if (o && o.paymentMode === 'web3' && o.chainOrderId && contract) {
-                try { await (await contract.confirmDelivery(o.chainOrderId)).wait(); } catch {}
-              }
-              showToast('已标记送达，到期未申诉将自动确认结算');
               await refreshOrders();
             } catch (e) { showToast(e.message); }
           };

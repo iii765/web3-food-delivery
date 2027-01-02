@@ -191,13 +191,16 @@ describe("v4 全栈后端 REST + SQLite", function () {
     expect(okPickup.status).to.equal(200);
     expect(okPickup.data.order.pickedUpAt).to.be.a("number");
 
-    // 餐费 0.024 >= 0.02 属高价值订单：必须输入顾客 4 位收货码
-    const noCode = await req(`/api/orders/${oid}/deliver`, { method: "POST", token: rToken, body: {} });
-    expect(noCode.status).to.equal(400);
+    // 餐费 0.024 < 0.1 属普通订单：无需强填收货码，上传送达照片即可完成送达
+    expect(okPickup.data.order.deliveryCodeRequired).to.equal(false);
+    const noProof = await req(`/api/orders/${oid}/deliver`, { method: "POST", token: rToken, body: {} });
+    expect(noProof.status).to.equal(400);
+    const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const proofUp = await req("/api/upload", { method: "POST", token: rToken, body: { dataUrl: tinyPng } });
     const deliv = await req(`/api/orders/${oid}/deliver`, {
       method: "POST",
       token: rToken,
-      body: { deliveryCode: orderRes.data.order.deliveryCode },
+      body: { proofUrl: proofUp.data.url },
     });
     expect(deliv.status).to.equal(200);
     expect(deliv.data.order.status).to.equal("delivered");
@@ -317,6 +320,22 @@ describe("v4 全栈后端 REST + SQLite", function () {
     expect(spill.data.released).to.equal(false);
     expect(spill.data.order.status).to.equal("disputed");
     expect(spill.data.order.disputeCategory).to.equal("rider_incident");
+
+    // 高价值订单（>= 0.1）必须核验顾客 4 位收货码（即使已传照片）
+    const hiOrder = await req("/api/orders", {
+      method: "POST",
+      token: custToken,
+      body: { storeId: "burger-lab", items: [{ dishId: beef.id, qty: 6 }], addressId: addrs.data.addresses[0].id }, // 0.108
+    });
+    expect(hiOrder.data.order.deliveryCodeRequired).to.equal(true);
+    const hiAcc = await req(`/api/orders/${hiOrder.data.order.id}/accept`, { method: "POST", token: mToken });
+    await req("/api/rider/deposit", { method: "POST", token: rToken, body: { amount: "0.05" } });
+    await req(`/api/orders/${hiOrder.data.order.id}/claim`, { method: "POST", token: rToken });
+    await req(`/api/orders/${hiOrder.data.order.id}/pickup`, { method: "POST", token: rToken, body: { pickupCode: hiAcc.data.order.pickupCode } });
+    expect((await req(`/api/orders/${hiOrder.data.order.id}/deliver`, { method: "POST", token: rToken, body: {} })).status).to.equal(400);
+    expect((await req(`/api/orders/${hiOrder.data.order.id}/deliver`, {
+      method: "POST", token: rToken, body: { deliveryCode: hiOrder.data.order.deliveryCode },
+    })).status).to.equal(200);
   });
 
   it("v4.1 无接触送达需传照片，逾期自动确认；争议裁决按基点退款+扣押金+食安熔断+防白嫖强制收货码", async () => {

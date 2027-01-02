@@ -394,8 +394,12 @@
           <textarea class="form-input" id="disputeReason" rows="3" placeholder="请描述遇到的问题，平台将结合取送码、送达照片与凭证裁决退款比例" required></textarea>
         </div>
         <div class="form-group">
-          <label class="form-label">上传凭证照片（最多 3 张，选填）</label>
-          <input type="file" id="disputePhotoFile" accept="image/png,image/jpeg,image/webp" style="font-size:12.5px" />
+          <label class="form-label">现场凭证照片（最多 3 张，选填）</label>
+          <label class="upload-btn-label" id="disputeUploadLabel">
+            <span id="disputeCamIcon"></span>
+            <span id="disputeUploadText">拍摄 / 上传凭证照片</span>
+            <input type="file" id="disputePhotoFile" accept="image/png,image/jpeg,image/webp" />
+          </label>
           <div class="proof-thumb-row" id="disputeThumbs"></div>
         </div>
         <button type="submit" class="btn btn-danger">提交售后申请</button>
@@ -423,6 +427,8 @@
       document.getElementById('closeAddrSheet').innerHTML = art.icon('close', 18);
       document.getElementById('closeReviewSheet').innerHTML = art.icon('close', 18);
       document.getElementById('closeDisputeSheet').innerHTML = art.icon('close', 18);
+      const dispCam = document.getElementById('disputeCamIcon');
+      if (dispCam) dispCam.innerHTML = art.icon('camera', 17);
       document.getElementById('navHomeIcon').innerHTML = art.icon('home', 20);
       document.getElementById('navOrderIcon').innerHTML = art.icon('orders', 20);
       document.getElementById('navMineIcon').innerHTML = art.icon('user', 20);
@@ -594,8 +600,14 @@
         try {
           const res = await api.getAddresses();
           addresses = res.addresses || [];
-          if (!selectedAddressId || !addresses.some(a => a.id === selectedAddressId)) {
+          const storedId = currentUser ? api.getActiveAddressId(currentUser.id) : null;
+          if (storedId && addresses.some(a => a.id === storedId)) {
+            selectedAddressId = storedId;
+          } else if (!selectedAddressId || !addresses.some(a => a.id === selectedAddressId)) {
             selectedAddressId = addresses[0] ? addresses[0].id : null;
+          }
+          if (currentUser && selectedAddressId) {
+            api.setActiveAddressId(currentUser.id, selectedAddressId);
           }
         } catch {
           addresses = [];
@@ -619,6 +631,8 @@
         ).join('')}</select>`;
         document.getElementById('checkoutAddrSelect').onchange = (e) => {
           selectedAddressId = Number(e.target.value);
+          if (currentUser) api.setActiveAddressId(currentUser.id, selectedAddressId);
+          if (activeTab === 'mine') renderMineView();
         };
       }
 
@@ -633,29 +647,64 @@
         if (addresses.length === 0) {
           listEl.innerHTML = '<div class="empty-state">暂无收货地址，点击右上角新增</div>';
         } else {
-          listEl.innerHTML = addresses.map(a => `
-            <div class="addr-item${a.isDefault ? ' selected' : ''}">
+          listEl.innerHTML = addresses.map(a => {
+            const isSelected = a.id === selectedAddressId;
+            return `
+            <div class="addr-item${isSelected ? ' selected' : ''}" data-select-addr="${a.id}" role="button" tabindex="0" aria-pressed="${isSelected ? 'true' : 'false'}">
               <div class="addr-main">
-                <div class="addr-line"><span class="addr-label-tag${a.isDefault ? ' default' : ''}">${a.isDefault ? '默认' : esc(a.label)}</span>${esc(a.addressLine)}</div>
-                <div class="addr-contact">${esc(a.recipientName)} · ${esc(a.phone)}</div>
+                <div class="addr-line">
+                  ${isSelected ? `<span class="addr-badge-active">当前使用</span>` : ''}
+                  ${a.isDefault ? `<span class="addr-label-tag default">默认</span>` : `<span class="addr-label-tag">${esc(a.label)}</span>`}
+                  ${esc(a.addressLine)}
+                </div>
+                <div class="addr-contact">${esc(a.recipientName)} · ${esc(a.phone)}${isSelected ? '' : ' · 点击切换为当前地址'}</div>
               </div>
               <div style="display:flex;flex-direction:column;gap:4px">
-                ${!a.isDefault ? `<button type="button" class="btn btn-sm btn-ghost" data-set-def="${a.id}" style="min-height:28px;font-size:11.5px">设默认</button>` : ''}
+                ${!a.isDefault ? `<button type="button" class="btn btn-sm btn-ghost" data-set-def="${a.id}" style="min-height:28px;font-size:11.5px">设为默认</button>` : ''}
                 <button type="button" class="btn btn-sm btn-ghost" data-del-addr="${a.id}" style="min-height:28px;font-size:11.5px;color:var(--danger)">删除</button>
               </div>
-            </div>
-          `).join('');
+            </div>`;
+          }).join('');
+          listEl.querySelectorAll('[data-select-addr]').forEach(card => {
+            const selectHandler = () => {
+              const id = Number(card.dataset.selectAddr);
+              if (id === selectedAddressId) return;
+              selectedAddressId = id;
+              api.setActiveAddressId(currentUser.id, id);
+              renderMineView();
+              renderCheckoutAddress();
+              showToast('已切换当前使用地址');
+            };
+            card.addEventListener('click', selectHandler);
+            card.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                selectHandler();
+              }
+            });
+          });
           listEl.querySelectorAll('[data-set-def]').forEach(btn => {
-            btn.onclick = async () => {
-              await api.updateAddress(btn.dataset.setDef, { isDefault: true });
+            btn.onclick = async (e) => {
+              e.stopPropagation();
+              const id = Number(btn.dataset.setDef);
+              await api.updateAddress(id, { isDefault: true });
+              selectedAddressId = id;
+              api.setActiveAddressId(currentUser.id, id);
               await loadAddresses();
               renderMineView();
               renderCheckoutAddress();
+              showToast('已设为默认地址');
             };
           });
           listEl.querySelectorAll('[data-del-addr]').forEach(btn => {
-            btn.onclick = async () => {
-              await api.deleteAddress(btn.dataset.delAddr);
+            btn.onclick = async (e) => {
+              e.stopPropagation();
+              const delId = Number(btn.dataset.delAddr);
+              await api.deleteAddress(delId);
+              if (selectedAddressId === delId) {
+                selectedAddressId = null;
+                api.setActiveAddressId(currentUser.id, null);
+              }
               await loadAddresses();
               renderMineView();
               renderCheckoutAddress();
@@ -685,6 +734,7 @@
             isDefault: document.getElementById('addrDefault').checked,
           });
           selectedAddressId = res.address.id;
+          if (currentUser) api.setActiveAddressId(currentUser.id, selectedAddressId);
           document.getElementById('addrForm').reset();
           document.getElementById('addrSheetBackdrop').classList.add('hidden');
           await loadAddresses();
@@ -1141,9 +1191,9 @@
           const canConfirm = o.status === 'delivered';
           const canReview = o.status === 'completed' && !o.review;
           const canDispute = ['accepted', 'delivering', 'delivered', 'completed'].includes(o.status);
-          const showDeliveryCode = ['pending', 'accepted', 'delivering'].includes(o.status) && o.deliveryCode;
+          const showDeliveryCode = ['pending', 'accepted', 'delivering'].includes(o.status) && o.deliveryCode && o.deliveryCodeRequired;
           const codeHtml = showDeliveryCode
-            ? `<div class="code-pill${o.deliveryCodeRequired ? '' : ' safe'}">收货口令 <strong>${esc(o.deliveryCode)}</strong><span style="font-weight:500">${o.deliveryCodeRequired ? '（本单须当面口令核销）' : '（当面签收时告知骑手）'}</span></div>`
+            ? `<div class="code-pill">收货口令 <strong>${esc(o.deliveryCode)}</strong><span style="font-weight:500">（本单须当面口令核销）</span></div>`
             : '';
           const proofHtml = o.deliveryProofUrl
             ? `<div class="proof-thumb-row"><a href="${esc(o.deliveryProofUrl)}" target="_blank" rel="noopener"><img class="proof-thumb" src="${esc(o.deliveryProofUrl)}" alt="送达照片" /></a><span style="font-size:11.5px;color:var(--muted);align-self:center">骑手送达现场留证</span></div>`

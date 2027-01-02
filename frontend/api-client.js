@@ -94,6 +94,66 @@
     return ORDER_STATUS_META[status] || { label: status || "未知", cls: "status-Pending" };
   }
 
+  function getActiveAddressId(userId) {
+    if (!userId || typeof localStorage === "undefined") return null;
+    try {
+      const val = localStorage.getItem(`wf_active_addr_${userId}`);
+      return val && /^\d+$/.test(val) ? Number(val) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function setActiveAddressId(userId, addrId) {
+    if (!userId || typeof localStorage === "undefined") return;
+    try {
+      if (addrId) localStorage.setItem(`wf_active_addr_${userId}`, String(addrId));
+      else localStorage.removeItem(`wf_active_addr_${userId}`);
+    } catch {}
+  }
+
+  function initPasswordToggles(rootEl) {
+    if (typeof document === "undefined") return;
+    const scope = rootEl || document;
+    const art = typeof window !== "undefined" ? window.WEB3_FOOD_ART : null;
+    const eyeSvg = (open) => {
+      if (art && typeof art.icon === "function") return art.icon(open ? "eyeOff" : "eye", 18);
+      return open
+        ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a15.4 15.4 0 0 1-3.1 3.9M6.2 6.2A16.1 16.1 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.7 0 3.2-.4 4.5-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M4 4l16 16"/></svg>'
+        : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>';
+    };
+    scope.querySelectorAll('input[type="password"]').forEach((input) => {
+      if (input.dataset.pwdEnhanced === "1") return;
+      input.dataset.pwdEnhanced = "1";
+      const wrap = document.createElement("div");
+      wrap.className = "pwd-wrap";
+      const parent = input.parentNode;
+      if (!parent) return;
+      // 保留内联宽度样式到外层容器，避免破坏 admin.html 的横排登录框
+      if (input.style && input.style.width) {
+        wrap.style.width = input.style.width;
+        input.style.width = "100%";
+      }
+      parent.insertBefore(wrap, input);
+      wrap.appendChild(input);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pwd-toggle";
+      btn.setAttribute("aria-label", "显示密码");
+      btn.title = "显示密码";
+      btn.innerHTML = eyeSvg(false);
+      btn.addEventListener("click", () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        btn.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+        btn.title = show ? "隐藏密码" : "显示密码";
+        btn.innerHTML = eyeSvg(show);
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
   const api = {
     esc,
     safeImgUrl,
@@ -101,6 +161,9 @@
     uploadImage,
     formatOrderTime,
     statusMeta,
+    getActiveAddressId,
+    setActiveAddressId,
+    initPasswordToggles,
     // Auth
     me: () => request("/api/auth/me"),
     login: (payload) => request("/api/auth/login", { method: "POST", body: payload }),
@@ -165,5 +228,14 @@
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-  else root.WEB3_FOOD_API = api;
+  else {
+    root.WEB3_FOOD_API = api;
+    if (typeof document !== "undefined") {
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => initPasswordToggles());
+      } else {
+        initPasswordToggles();
+      }
+    }
+  }
 })(typeof window !== "undefined" ? window : globalThis);
