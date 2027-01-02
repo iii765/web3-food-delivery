@@ -3,34 +3,39 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>商家端 - Web3 外卖</title>
+  <title>商家端 - 热食直达</title>
   <link rel="stylesheet" href="./theme.css">
   <script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
+  <script src="./food-art.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./order-ui.js"></script>
   <script src="./privacy.js"></script>
 </head>
 <body class="role-merchant">
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand-group">
-        <a class="brand-home" href="index.html">← 门户</a>
-        <div class="role-badge merchant">
-          <span class="role-dot"></span>
-          <span>商家端</span>
+  <header class="brand-header">
+    <div class="brand-header-inner">
+      <div class="brand-header-row">
+        <div class="loc-group">
+          <a class="brand-home" href="index.html">
+            <span id="backIcon"></span><span>首页</span>
+          </a>
+          <span class="page-title-light">商家工作台</span>
         </div>
-      </div>
-      <nav class="top-nav" aria-label="端切换">
-        <a href="customer.html">👤 用户端</a>
-        <a class="active" href="merchant.html">🏪 商家端</a>
-        <a href="rider.html">🛵 骑手端</a>
-        <a href="admin.html">🛠️ 平台端</a>
-      </nav>
-      <div class="wallet-section">
-        <span class="wallet-addr hidden" id="walletAddr"></span>
-        <button class="wallet-btn" id="connectBtn">连接钱包</button>
-        <button class="wallet-btn" id="switchAccountBtn" title="在 MetaMask 中重新勾选或切换账户">切换账户</button>
+
+        <nav class="top-nav" aria-label="主导航">
+          <a href="index.html" data-chain-link>外卖首页</a>
+          <a href="customer.html">选店点餐</a>
+          <a class="active" href="merchant.html">商家端</a>
+          <a href="rider.html">骑手端</a>
+          <a href="admin.html">平台管理</a>
+        </nav>
+
+        <div class="wallet-section">
+          <span class="wallet-addr hidden" id="walletAddr"></span>
+          <button class="wallet-btn" id="connectBtn">连接钱包</button>
+          <button class="wallet-btn ghost-on-brand" id="switchAccountBtn" title="在 MetaMask 中重新勾选或切换账户">切换账户</button>
+        </div>
       </div>
     </div>
   </header>
@@ -41,79 +46,57 @@
         <button class="network-btn active" data-chainid="31337">Hardhat Local</button>
         <button class="network-btn" data-chainid="10143">Monad Testnet</button>
       </div>
-      <div class="network-context">OrderContract v3 · 餐费 90% 结算</div>
+      <div class="network-context">餐费 90% 结算给商家 · 支持自配送</div>
     </div>
 
     <div class="workspace-grid">
       <div class="workspace-col">
-        <!-- Pending Orders -->
         <div class="card">
-          <div class="card-title">
-            <span class="card-title-group">待处理订单</span>
-            <span class="section-count" id="pendingCount"></span>
-          </div>
+          <div class="card-title">待处理订单 <span class="section-count" id="pendingCount"></span></div>
           <div id="queuePager" hidden></div>
           <div id="pendingOrders"><div class="empty-state">连接钱包后查看本店待接订单</div></div>
         </div>
 
-        <!-- In-Progress Orders -->
         <div class="card">
-          <div class="card-title">
-            <span class="card-title-group">进行中订单</span>
-            <span class="section-count" id="progressCount"></span>
-          </div>
+          <div class="card-title">进行中订单 <span class="section-count" id="progressCount"></span></div>
           <div id="personalPager" hidden></div>
           <div id="progressOrders"><div class="empty-state">暂无进行中订单</div></div>
         </div>
 
-        <!-- History Orders -->
         <div class="card">
-          <div class="card-title">
-            <span class="card-title-group">订单历史</span>
-            <span class="section-count" id="historyCount"></span>
-          </div>
+          <div class="card-title">订单历史 <span class="section-count" id="historyCount"></span></div>
           <div id="historyOrders"><div class="empty-state">本页暂无历史订单</div></div>
         </div>
       </div>
 
       <div class="workspace-col">
-        <!-- Guest v3 Preview Card -->
-        <div class="card v3-preview-card" id="guestHintCard">
-          <div class="card-title">v3 商家端新能力</div>
-          <div class="v3-chip-row">
-            <span class="v3-chip">🏪 链上店铺注册</span>
-            <span class="v3-chip">🚚 商家自配送</span>
-            <span class="v3-chip">⭐ 信誉统计</span>
-            <span class="v3-chip">🔐 解密并授权骑手</span>
+        <div class="card role-guide-card" id="guestHintCard">
+          <div class="card-title">商家端核心能力</div>
+          <div class="role-chip-row">
+            <span class="role-chip">门店与菜单管理</span>
+            <span class="role-chip">商家自配送</span>
+            <span class="role-chip">履约评分</span>
+            <span class="role-chip">授权骑手看地址</span>
           </div>
-          <div class="v3-feature-list">
-            <div class="v3-feature-item"><span>•</span><span>通过 <strong>MerchantRegistry</strong> 维护店名、分类、配送费与菜单 JSON。</span></div>
-            <div class="v3-feature-item"><span>•</span><span>接单后可选择骑手抢单或发起自配送（合并按 90/10 结算）。</span></div>
-            <div class="v3-feature-item"><span>•</span><span>连接钱包后解锁隐私密钥注册、店铺管理与实时信誉面板。</span></div>
+          <div class="role-feature-list">
+            <div>连接钱包后可注册或更新店铺资料、切换营业/打烊状态。</div>
+            <div>接单后可交由骑手抢单，也可直接发起商家自配送并确认送达。</div>
           </div>
-          <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('connectBtn').click()">连接商家钱包</button>
+          <button type="button" class="btn btn-sm btn-accept" onclick="document.getElementById('connectBtn').click()">连接商家钱包</button>
         </div>
 
-        <!-- Pending Withdrawal Banner -->
         <div class="card hidden" id="withdrawalBanner"></div>
-
-        <!-- Reputation Summary -->
         <div class="card hidden" id="reputationCard" style="font-size:13px;color:var(--text-2)"></div>
 
-        <!-- Privacy Key Banner -->
         <div class="card hidden" id="privacyKeyCard">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px">
-            <span id="privacyKeyStatus">🔒 隐私密钥未检查</span>
+            <span id="privacyKeyStatus">隐私密钥未检查</span>
             <button type="button" class="btn btn-sm btn-outline" id="registerPrivacyKeyBtn">生成并注册隐私公钥</button>
           </div>
         </div>
 
-        <!-- Merchant Registry Card -->
         <div class="card hidden" id="registryCard">
-          <div class="card-title">
-            <span class="card-title-group">店铺资料与菜单管理</span>
-            <span class="section-count" id="registryStatus"></span>
-          </div>
+          <div class="card-title">店铺资料与菜单管理 <span class="section-count" id="registryStatus"></span></div>
           <div style="display:flex;flex-direction:column;gap:10px">
             <input class="form-input" id="shopName" placeholder="店名（例如 川香小馆）">
             <input class="form-input" id="shopCategory" placeholder="分类（例如 川菜 · 盖饭）">
@@ -130,29 +113,36 @@
     </div>
   </div>
 
-  <!-- Bottom Nav (Mobile) -->
-  <div class="bottom-nav">
-    <a class="nav-link customer-link" href="customer.html">
-      <span class="nav-icon">👤</span>用户端
+  <nav class="bottom-nav" aria-label="底部导航">
+    <a class="nav-link" href="index.html" data-chain-link>
+      <span id="navHomeIcon"></span>外卖
     </a>
-    <a class="nav-link merchant-link active" href="merchant.html">
-      <span class="nav-icon">🏪</span>商家端
+    <a class="nav-link" href="customer.html">
+      <span id="navOrderIcon"></span>点餐
     </a>
-    <a class="nav-link rider-link" href="rider.html">
-      <span class="nav-icon">🛵</span>骑手端
+    <a class="nav-link active" href="merchant.html">
+      <span id="navMerchantIcon"></span>商家
     </a>
-    <a class="nav-link" href="admin.html">
-      <span class="nav-icon">🛠️</span>平台端
+    <a class="nav-link" href="rider.html">
+      <span id="navRiderIcon"></span>骑手
     </a>
-  </div>
+  </nav>
 
   <script>
     (function() {
       'use strict';
 
       orderUI.bindNetworks();
+      const art = window.WEB3_FOOD_ART;
+      document.getElementById('backIcon').innerHTML = art.icon('chevronLeft', 16);
+      document.getElementById('navHomeIcon').innerHTML = art.icon('home', 20);
+      document.getElementById('navOrderIcon').innerHTML = art.icon('orders', 20);
+      document.getElementById('navMerchantIcon').innerHTML = art.icon('store', 20);
+      document.getElementById('navRiderIcon').innerHTML = art.icon('rider', 20);
+
       const { currency } = orderUI.network;
       const STATUS_NAMES = ['Pending','Accepted','Delivering','Delivered','Completed','Cancelled','Disputed'];
+      const STATUS_LABELS = ['待接单','已接单','配送中','已送达','已完成','已取消','争议中'];
       const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
       let contract;
@@ -259,73 +249,67 @@
             return s === 4 || s === 5 || s === 6;
           }).sort((a, b) => Number(b.id) - Number(a.id));
 
-          // Render Pending
-          pendingCount.textContent = `(${pending.length})`;
+          pendingCount.textContent = `${pending.length}`;
           if (pending.length === 0) {
             pendingContainer.innerHTML = '<div class="empty-state">暂无待处理订单</div>';
           } else {
-            let html = '';
-            pending.forEach(o => {
+            pendingContainer.innerHTML = pending.map(o => {
               const ts = new Date(Number(o.timestamp) * 1000);
-              html += `
+              return `
                 <div class="order-item">
                   <div class="order-item-header">
-                    <span class="order-id">#${o.id.toString()}</span>
-                    <span class="order-amount">${ethers.formatEther(o.amount)} ${currency}</span>
+                    <span class="order-id">订单 #${o.id.toString()}</span>
+                    <span class="order-amount num">${ethers.formatEther(o.amount)} ${currency}</span>
                   </div>
                   <div class="order-meta">
-                    用户: ${shortAddr(o.customer)}<br>
-                    餐费: ${ethers.formatEther(o.foodAmount)} ${currency} · 配送费: ${ethers.formatEther(o.deliveryFee)} ${currency}<br>
-                    备注: ${orderUI.note(o.metadata)}<br>
-                    下单: ${ts.toLocaleString('zh-CN')}
+                    顾客：${shortAddr(o.customer)} · 餐费 ${ethers.formatEther(o.foodAmount)} · 配送费 ${ethers.formatEther(o.deliveryFee)} ${currency}<br>
+                    备注：${orderUI.note(o.metadata)}<br>
+                    下单时间：${ts.toLocaleString('zh-CN')}
                   </div>
                   <div class="order-actions">
                     ${orderUI.actions(o, now, 'merchant')}
-                    <button ${now > o.acceptDeadline ? 'disabled' : ''} class="btn btn-sm btn-accept" onclick="window.acceptOrder('${o.id}')">接单</button>
+                    <button ${now > o.acceptDeadline ? 'disabled' : ''} class="btn btn-sm btn-accept" onclick="window.acceptOrder('${o.id}')">立即接单</button>
                   </div>
                 </div>
               `;
-            });
-            pendingContainer.innerHTML = html;
+            }).join('');
           }
 
-          // Render In-Progress
-          progressCount.textContent = `(${inProgress.length})`;
+          progressCount.textContent = `${inProgress.length}`;
           if (inProgress.length === 0) {
             progressContainer.innerHTML = '<div class="empty-state">本页暂无进行中订单</div>';
           } else {
-            let html = '';
-            inProgress.forEach(o => {
+            progressContainer.innerHTML = inProgress.map(o => {
               const s = Number(o.status);
               const sName = STATUS_NAMES[s];
+              const sLabel = STATUS_LABELS[s] || sName;
               const ts = new Date(Number(o.timestamp) * 1000);
-              html += `
+              return `
                 <div class="order-item">
                   <div class="order-item-header">
-                    <span class="order-id">#${o.id.toString()}</span>
-                    <span class="status-badge status-${sName}">${sName}</span>
+                    <span class="order-id">订单 #${o.id.toString()}</span>
+                    <span class="status-badge status-${sName}">${sLabel}</span>
                   </div>
                   <div class="order-meta">
-                    用户: ${shortAddr(o.customer)} · 总额: ${ethers.formatEther(o.amount)} ${currency}<br>
-                    餐费: ${ethers.formatEther(o.foodAmount)} ${currency} · 配送费: ${ethers.formatEther(o.deliveryFee)} ${currency}<br>
+                    顾客：${shortAddr(o.customer)} · 总额 ${ethers.formatEther(o.amount)} ${currency}（餐费 ${ethers.formatEther(o.foodAmount)} + 配送 ${ethers.formatEther(o.deliveryFee)}）<br>
+                    骑手：${o.selfDelivery ? '商家自配送' : (o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '待抢单')}<br>
+                    备注：${orderUI.note(o.metadata)}<br>
+                    下单时间：${ts.toLocaleString('zh-CN')}
+                  </div>
+                  <div class="order-actions">
                     ${orderUI.actions(o, now, 'merchant')}
                     ${s === 1 && now <= o.deliveryDeadline ? `<button class="btn btn-sm btn-accept" onclick="window.startSelfDelivery('${o.id}')">商家自配送</button>` : ''}
-                    ${s === 2 && o.selfDelivery && now <= o.deliveryDeadline ? `<button class="btn btn-sm btn-accept" onclick="window.confirmSelfDelivered('${o.id}')">确认送达</button>` : ''}
-                    ${vaultContract ? `<div style="margin:6px 0;display:flex;gap:6px;flex-wrap:wrap">
-                      <button type="button" class="btn btn-sm btn-outline" onclick="window.decryptDeliveryInfoAction('${o.id}')">解密配送信息</button>
-                      ${s === 2 && !o.selfDelivery && o.rider !== ZERO_ADDR ? `<button type="button" class="btn btn-sm btn-outline" onclick="window.shareDeliveryKeyWithRider('${o.id}', '${o.rider}')">授权骑手查看地址</button>` : ''}
-                    </div><div id="merchantDelivery-${o.id}" style="color:#a5d6a7">${decryptedDeliveryCache.has(String(o.id)) ? `地址：${orderUI.note(decryptedDeliveryCache.get(String(o.id)).address)} · 电话：${orderUI.note(decryptedDeliveryCache.get(String(o.id)).phone)}` : ''}</div>` : ''}
-                    骑手: ${o.selfDelivery ? '商家自配送' : (o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '待分配')}<br>
-                    备注: ${orderUI.note(o.metadata)}<br>
-                    下单: ${ts.toLocaleString('zh-CN')}
+                    ${s === 2 && o.selfDelivery && now <= o.deliveryDeadline ? `<button class="btn btn-sm btn-success" onclick="window.confirmSelfDelivered('${o.id}')">确认送达</button>` : ''}
+                    ${vaultContract ? `<button type="button" class="btn btn-sm btn-outline" onclick="window.decryptDeliveryInfoAction('${o.id}')">解密配送信息</button>` : ''}
+                    ${vaultContract && s === 2 && !o.selfDelivery && o.rider !== ZERO_ADDR ? `<button type="button" class="btn btn-sm btn-outline" onclick="window.shareDeliveryKeyWithRider('${o.id}', '${o.rider}')">授权骑手查看地址</button>` : ''}
                   </div>
+                  ${vaultContract ? `<div id="merchantDelivery-${o.id}">${decryptedDeliveryCache.has(String(o.id)) ? `<div class="decrypted-box">地址：${orderUI.note(decryptedDeliveryCache.get(String(o.id)).address)} · 电话：${orderUI.note(decryptedDeliveryCache.get(String(o.id)).phone)}</div>` : ''}</div>` : ''}
                 </div>
               `;
-            });
-            progressContainer.innerHTML = html;
+            }).join('');
           }
 
-          historyCount.textContent = `(${history.length})`;
+          historyCount.textContent = `${history.length}`;
           if (history.length === 0) {
             historyContainer.innerHTML = '<div class="empty-state">本页暂无历史订单</div>';
           } else {
@@ -334,13 +318,12 @@
               const labels = { 4: '已完成', 5: '已取消', 6: '争议中' };
               const ts = new Date(Number(o.timestamp) * 1000);
               return `<div class="order-item">
-                <div class="order-item-header"><span class="order-id">#${o.id.toString()}</span><span class="status-badge status-${STATUS_NAMES[status]}">${labels[status]}</span></div>
+                <div class="order-item-header"><span class="order-id">订单 #${o.id.toString()}</span><span class="status-badge status-${STATUS_NAMES[status]}">${labels[status]}</span></div>
                 ${orderUI.actions(o, now, 'merchant')}
-                <div class="order-meta">用户: ${shortAddr(o.customer)} · 总额: ${ethers.formatEther(o.amount)} ${currency} (餐费 ${ethers.formatEther(o.foodAmount)} + 配送 ${ethers.formatEther(o.deliveryFee)})<br>骑手: ${o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '无骑手'}<br>备注: ${orderUI.note(o.metadata)}<br>下单: ${ts.toLocaleString('zh-CN')}</div>
+                <div class="order-meta">顾客：${shortAddr(o.customer)} · 总额 ${ethers.formatEther(o.amount)} ${currency}<br>骑手：${o.rider !== ZERO_ADDR ? shortAddr(o.rider) : '无骑手'} · 备注：${orderUI.note(o.metadata)}<br>下单时间：${ts.toLocaleString('zh-CN')}</div>
               </div>`;
             }).join('');
           }
-
         } catch (e) {
           pendingContainer.innerHTML = '<div class="empty-state">加载失败，请重试</div>';
           progressContainer.innerHTML = '<div class="empty-state">加载失败，请重试</div>';
@@ -363,17 +346,17 @@
           const onChain = await vaultContract.getEncryptionKey(currentAccount);
           const hasOnChain = onChain && onChain !== '0x';
           if (local && hasOnChain && onChain.toLowerCase() === local.publicKeyHex.toLowerCase()) {
-            statusEl.textContent = '🔒 隐私公钥已注册并匹配本机密钥';
+            statusEl.textContent = '隐私公钥已注册并匹配本机密钥';
             btn.textContent = '重新生成并覆盖';
           } else if (hasOnChain) {
-            statusEl.textContent = '⚠️ 链上已有公钥，但本机无匹配私钥';
+            statusEl.textContent = '链上已有公钥，但本机无匹配私钥';
             btn.textContent = '重新生成并注册';
           } else {
-            statusEl.textContent = '🔒 尚未注册加密公钥，顾客下单加密前需注册';
+            statusEl.textContent = '尚未注册隐私公钥，顾客填写加密地址前需注册';
             btn.textContent = '生成并注册隐私公钥';
           }
         } catch {
-          statusEl.textContent = '⚠️ 读取隐私公钥状态失败';
+          statusEl.textContent = '读取隐私公钥状态失败';
         }
       }
 
@@ -402,7 +385,7 @@
           const info = await window.WEB3_FOOD_PRIVACY.decryptDeliveryInfo(ciphertext, wrappedKey, local.privateJwk);
           decryptedDeliveryCache.set(String(orderId), info);
           const box = document.getElementById(`merchantDelivery-${orderId}`);
-          if (box) box.innerHTML = `地址：${orderUI.note(info.address)} · 电话：${orderUI.note(info.phone)}`;
+          if (box) box.innerHTML = `<div class="decrypted-box">地址：${orderUI.note(info.address)} · 电话：${orderUI.note(info.phone)}</div>`;
         } catch (e) { alert('解密失败：' + (e.message || friendlyError(e))); }
       };
 
@@ -429,7 +412,7 @@
           const avg = s.ratingCount > 0n ? (Number(s.ratingSum) / Number(s.ratingCount)).toFixed(2) : '暂无';
           const el = document.getElementById('reputationCard');
           el.classList.remove('hidden');
-          el.textContent = `信誉统计 · 接单 ${s.acceptedCount} · 完成 ${s.completedCount} · 超时 ${s.timeoutCount} · 争议 ${s.disputeCount} · 评分 ${avg} (${s.ratingCount}评)`;
+          el.textContent = `履约信誉 · 接单 ${s.acceptedCount} · 完成 ${s.completedCount} · 超时 ${s.timeoutCount} · 争议 ${s.disputeCount} · 评分 ${avg}（${s.ratingCount} 评）`;
         } catch {}
       }
 
@@ -442,7 +425,7 @@
           const statusEl = document.getElementById('registryStatus');
           const toggleBtn = document.getElementById('toggleActiveBtn');
           if (currentMerchantRegistered) {
-            statusEl.textContent = currentMerchantActive ? '(营业中)' : '(已打烊)';
+            statusEl.textContent = currentMerchantActive ? '营业中' : '已打烊';
             toggleBtn.hidden = false;
             toggleBtn.textContent = currentMerchantActive ? '设为打烊' : '恢复营业';
             document.getElementById('saveMerchantBtn').textContent = '更新店铺资料';
@@ -452,7 +435,7 @@
             if (!document.getElementById('shopFee').value) document.getElementById('shopFee').value = ethers.formatEther(m.defaultDeliveryFee);
             if (!document.getElementById('shopMenuURI').value) document.getElementById('shopMenuURI').value = m.menuURI;
           } else {
-            statusEl.textContent = '(未注册)';
+            statusEl.textContent = '未注册';
             toggleBtn.hidden = true;
             document.getElementById('saveMerchantBtn').textContent = '注册店铺';
           }
@@ -531,19 +514,13 @@
       function startPolling() {
         if (pollTimer) clearInterval(pollTimer);
         pollTimer = setInterval(() => {
-          if (currentAccount && contract && !fetching) {
-            loadAllOrders();
-          }
+          if (currentAccount && contract && !fetching) loadAllOrders();
         }, 5000);
-      }
-
-      function refreshOrders() {
-        loadAllOrders();
       }
 
       connectBtn.addEventListener('click', async function() {
         if (await connectWallet()) {
-          refreshOrders();
+          loadAllOrders();
           startPolling();
         }
       });
@@ -552,15 +529,13 @@
         switchAccountBtn.disabled = true;
         try {
           if (await connectWallet({ selectAccount: true })) {
-            refreshOrders();
+            loadAllOrders();
             startPolling();
           }
         } finally {
           switchAccountBtn.disabled = false;
         }
       });
-
-      // 不自动连接：角色页必须由用户主动点击“连接钱包”，避免跨页面显示过期的钱包状态。
     })();
   </script>
 </body>

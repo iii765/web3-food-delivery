@@ -190,4 +190,4 @@
 | 里程碑 C · 店铺菜单点餐 UI | 已完成并合并 `main` | feat/c-storefront-ui | `b29be12` | 64 passing |
 | 里程碑 D · GitHub Pages 公网部署 | 已配置工作流并发布至 `https://iii765.github.io/web3-food-delivery/` | feat/d-github-pages | 本轮提交 | 65 passing + Actions 自动部署 |
 | v3 功能升级（F1–F4） | 已部署 Monad Testnet 四合约（`OrderContract` `0x7100...1F3F`）并完成 5 步实链与钩子验收 | feat/f4-encrypted-delivery | `811c638`（含本轮部署归档提交） | 88 passing + Monad 10143 v3 实链与信誉钩子核对通过 |
-| 里程碑 E · 四端 UI/UX 美化重构 | 本地完成统一深空靛蓝磨砂玻璃设计系统、双栏工作台、v3 门户矩阵与空态引导（待预览后发布） | feat/e-ui-overhaul | 本轮提交 | 89 passing + build:site (13 files) |
+| 里程碑 E · 四端 UI/UX 美化重构 | 本地重做为橙红热食系亮色商业外卖设计系统（`#FF5000` + `#F6F6F6` + `#FFFFFF`）、原创本地 SVG 图标与美食图、双栏菜单与手机端底部购物车弹层（待验收后发布） | feat/e-ui-overhaul | 本轮提交 | 89 passing + build:site (14 files) |

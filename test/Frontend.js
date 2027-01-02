@@ -201,10 +201,10 @@ describe("T0 前端", function () {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "web3-food-site-"));
     try {
       const files = buildSite(tmpDir);
-      expect(files).to.have.length(13);
+      expect(files).to.have.length(14);
       for (const required of [
         "index.html", "customer.html", "merchant.html", "rider.html", "admin.html",
-        "theme.css", "config.js", "order-ui.js", "stores.js", "privacy.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
+        "theme.css", "food-art.js", "config.js", "order-ui.js", "stores.js", "privacy.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
       ]) {
         expect(files).to.include(required);
       }
@@ -246,26 +246,43 @@ describe("T0 前端", function () {
     expect(ui.formatAsset(100n, "0x0000000000000000000000000000000000000000")).to.include("ETH");
   });
 
-  it("里程碑 E 统一设计系统、v3 门户文案与空态规范", () => {
+  it("里程碑 E 统一亮色商业外卖设计系统、原创图标插画与核心信息架构", () => {
     const readFile = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
     const themeCss = readFile("theme.css");
-    expect(themeCss).to.include("--role-accent");
-    expect(themeCss).to.include(".workspace-grid");
-    expect(themeCss).to.include(".top-nav");
+    expect(themeCss).to.include("color-scheme: light");
+    expect(themeCss).to.include("#FF5000");
+    expect(themeCss).to.include("#F6F6F6");
+    expect(themeCss).to.include("#FFFFFF");
+    expect(themeCss).to.not.include("#080d1a");
+    expect(themeCss).to.include(".merchant-feed");
+    expect(themeCss).to.include(".menu-layout");
+    expect(themeCss).to.include(".mobile-cart-bar");
+
+    const art = require("../frontend/food-art");
+    expect(art.icon("wallet", 18)).to.include("<svg");
+    expect(art.categoryIcon("sichuan")).to.include("<svg");
+    expect(art.getStoreThumb({ id: "sichuan-bistro", name: "川香小馆" })).to.match(/^data:image\/svg\+xml/);
+    expect(art.getDishThumb({ id: "gongbao", name: "宫保鸡丁盖饭" })).to.match(/^data:image\/svg\+xml/);
 
     const pages = ["index.html", "customer.html", "merchant.html", "rider.html", "admin.html"];
     for (const name of pages) {
       const html = readFile(name);
       expect(html).to.include('href="./theme.css"');
-      expect(html).to.match(/<body class="role-[a-z]+"/);
+      expect(html).to.include('src="./food-art.js"');
+      expect(html).to.match(/<body class="role-[a-z]+/);
       for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
     }
 
     const indexHtml = readFile("index.html");
-    for (const token of ["OrderContract v3", "MerchantRegistry", "ReputationRegistry", "DeliveryVault"]) {
+    for (const token of ["OrderContract v3", "MerchantRegistry", "ReputationRegistry", "DeliveryVault", "searchInput", "categoryRow", "merchantFeed"]) {
       expect(indexHtml).to.include(token);
     }
     expect(indexHtml).to.not.include("OrderContract v2");
+
+    const customerHtml = readFile("customer.html");
+    for (const token of ["menuCats", "mobileCartBar", "checkoutSheetBackdrop", "chain-record"]) {
+      expect(customerHtml).to.include(token);
+    }
 
     for (const name of ["customer.html", "merchant.html", "rider.html", "admin.html"]) {
       const html = readFile(name);

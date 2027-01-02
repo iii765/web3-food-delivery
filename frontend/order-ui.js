@@ -14,7 +14,7 @@ const orderUI = (() => {
         if (id !== String(network.chainId)) location.search = "?chain=" + id;
       });
     }
-    for (const link of document.querySelectorAll(".bottom-nav a, .top-nav a, a.brand-home")) {
+    for (const link of document.querySelectorAll(".bottom-nav a, .top-nav a, a.brand-home, a[data-chain-link]")) {
       link.search = "?chain=" + network.chainId;
     }
   }
@@ -220,10 +220,11 @@ const orderUI = (() => {
         return;
       }
       el.classList.remove('hidden');
+      el.classList.add('withdraw-banner');
       el.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-        <div><div style="font-size:13px;color:#ffb74d;font-weight:600">待领取资金</div>
-        <div style="font-size:16px;font-weight:700;margin-top:2px">${ethers.formatEther(pending)} ${network.currency}</div></div>
-        <button type="button" class="btn btn-sm btn-outline" data-withdraw>立即提现</button>
+        <div><div style="font-size:12.5px;color:#FF5000;font-weight:700">待领取余额</div>
+        <div style="font-size:18px;font-weight:800;color:#171717;margin-top:2px;font-variant-numeric:tabular-nums">${ethers.formatEther(pending)} ${network.currency}</div></div>
+        <button type="button" class="btn btn-sm btn-accept" data-withdraw>立即提现</button>
       </div>`;
       const btn = el.querySelector('button[data-withdraw]');
       btn.onclick = async () => {

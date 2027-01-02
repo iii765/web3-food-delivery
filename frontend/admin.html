@@ -3,33 +3,38 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>平台控制台 - Web3 外卖</title>
+<title>平台管理后台 - 热食直达</title>
 <link rel="stylesheet" href="./theme.css">
 <script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
+  <script src="./food-art.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./order-ui.js"></script>
 </head>
 <body class="role-admin">
 
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="brand-group">
-      <a class="brand-home" href="index.html">← 门户</a>
-      <div class="role-badge admin">
-        <span class="role-dot"></span>
-        <span>平台控制台</span>
+<header class="brand-header">
+  <div class="brand-header-inner">
+    <div class="brand-header-row">
+      <div class="loc-group">
+        <a class="brand-home" href="index.html">
+          <span id="backIcon"></span><span>首页</span>
+        </a>
+        <span class="page-title-light">平台运营后台</span>
       </div>
-    </div>
-    <nav class="top-nav" aria-label="端切换">
-      <a href="customer.html">👤 用户端</a>
-      <a href="merchant.html">🏪 商家端</a>
-      <a href="rider.html">🛵 骑手端</a>
-      <a class="active" href="admin.html">🛠️ 平台端</a>
-    </nav>
-    <div class="wallet-section">
-      <span class="last-update" id="lastUpdate">最后更新: --:--:--</span>
-      <button class="refresh-btn" id="refreshBtn" onclick="refreshAll()">🔄 立即刷新</button>
+
+      <nav class="top-nav" aria-label="主导航">
+        <a href="index.html" data-chain-link>外卖首页</a>
+        <a href="customer.html">选店点餐</a>
+        <a href="merchant.html">商家端</a>
+        <a href="rider.html">骑手端</a>
+        <a class="active" href="admin.html">平台管理</a>
+      </nav>
+
+      <div class="wallet-section">
+        <span class="wallet-addr" id="lastUpdate">更新: --:--:--</span>
+        <button class="wallet-btn" id="refreshBtn" onclick="refreshAll()">刷新数据</button>
+      </div>
     </div>
   </div>
 </header>
@@ -41,7 +46,7 @@
     <span class="status-dot connecting" id="statusDot"></span>
     <span class="network-name" id="networkName">Loading…</span>
     <span class="contract-addr" id="contractAddr">--</span>
-    <span class="block-number">⛓️ <span id="blockNumber">--</span></span>
+    <span class="block-number">区块 <span id="blockNumber">--</span></span>
     <span class="status-text" id="statusText">连接中…</span>
   </div>
   <div class="network-switch">
@@ -52,46 +57,46 @@
 
 <!-- Error Banner -->
 <div class="error-banner" id="errorBanner">
-  ⚠ <span id="errorMsg">节点未连接，请检查网络或本地 RPC 节点状态</span>
+  <span id="errorMsg">节点未连接，请检查网络或本地 RPC 节点状态</span>
 </div>
 
 <!-- Dashboard Cards -->
 <div class="dashboard-grid">
   <div class="dash-card">
-    <div class="label">📦 总订单数</div>
+    <div class="label">总订单数</div>
     <div class="value" id="totalOrders">--</div>
   </div>
   <div class="dash-card">
-    <div class="label">💰 协议金库</div>
+    <div class="label">协议金库</div>
     <div class="value" id="protocolFees">--</div>
   </div>
   <div class="dash-card">
-    <div class="label">✅ 完成率 <span id="statsSampleNote" style="font-size:11px;color:var(--muted)"></span></div>
+    <div class="label">完成率 <span id="statsSampleNote" style="font-size:11px;color:var(--muted)"></span></div>
     <div class="value" id="completionRate">--</div>
   </div>
   <div class="dash-card">
-    <div class="label">💵 总交易量 <span id="volumeSampleNote" style="font-size:11px;color:var(--muted)"></span></div>
+    <div class="label">总交易量 <span id="volumeSampleNote" style="font-size:11px;color:var(--muted)"></span></div>
     <div class="value" id="totalVolume">--</div>
   </div>
 </div>
 
 <!-- Fee Split -->
 <div class="fee-section">
-  <h2>📊 分账模型（商家得餐费 90% · 骑手得配送费 90% · 协议得各 10%）</h2>
+  <h2>分账模型（商家得餐费 90% · 骑手得配送费 90% · 平台得各 10%）</h2>
   <div class="fee-bars" id="feeBars">
     <div class="fee-bar-group">
       <div class="fee-pct merchant-color" id="merchantPct">0%</div>
-      <div class="fee-label">🏪 商家 (餐费)</div>
+      <div class="fee-label">商家（餐费）</div>
       <div class="fee-bar-track"><div class="fee-bar-fill merchant" id="merchantBar" style="width:0%"></div></div>
     </div>
     <div class="fee-bar-group">
-      <div class="fee-pct" id="riderPct" style="color:#38bdf8">0%</div>
-      <div class="fee-label">🛵 骑手 (配送费)</div>
+      <div class="fee-pct" id="riderPct" style="color:var(--success)">0%</div>
+      <div class="fee-label">骑手（配送费）</div>
       <div class="fee-bar-track"><div class="fee-bar-fill rider" id="riderBar" style="width:0%"></div></div>
     </div>
     <div class="fee-bar-group">
-      <div class="fee-pct" id="protocolPct" style="color:#a78bfa">0%</div>
-      <div class="fee-label">🛠️ 协议 (各10%)</div>
+      <div class="fee-pct" id="protocolPct" style="color:var(--muted)">0%</div>
+      <div class="fee-label">平台（各 10%）</div>
       <div class="fee-bar-track"><div class="fee-bar-fill protocol" id="protocolBar" style="width:0%"></div></div>
     </div>
   </div>
@@ -99,24 +104,24 @@
 
 <!-- Status Distribution -->
 <div class="status-section">
-  <h2>📈 订单状态分布 <span id="statusSampleNote" style="font-size:12px;color:var(--muted)"></span></h2>
+  <h2>订单状态分布 <span id="statusSampleNote" style="font-size:12px;color:var(--muted)"></span></h2>
   <div class="status-grid" id="statusGrid"></div>
 </div>
 
 <!-- Owner Management -->
 <div class="owner-section">
   <div class="owner-header">
-    <h2>🔐 管理员操作面板</h2>
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <h2>管理员操作面板</h2>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <span class="owner-status" id="ownerWalletStatus">未连接管理员钱包</span>
-      <button type="button" class="refresh-btn" id="connectOwnerBtn">连接管理员钱包</button>
+      <button type="button" class="refresh-btn btn-sm" id="connectOwnerBtn">连接管理员钱包</button>
       <button type="button" class="btn btn-sm btn-ghost" id="switchOwnerBtn">切换账户</button>
     </div>
   </div>
   <div class="owner-meta">
     <div class="owner-stat"><div class="k">合约 Owner</div><div class="v" id="ownerAddressDisplay">--</div></div>
     <div class="owner-stat"><div class="k">配送超时 (deliveryTimeout)</div><div class="v" id="deliveryTimeoutDisplay">--</div></div>
-    <div class="owner-stat"><div class="k">骑手质押 (riderStake)</div><div class="v" id="riderStakeDisplay">--</div></div>
+    <div class="owner-stat"><div class="k">骑手保证金 (riderStake)</div><div class="v" id="riderStakeDisplay">--</div></div>
     <div class="owner-stat"><div class="k">可提取协议费</div><div class="v" id="ownerProtocolFeesDisplay">--</div></div>
   </div>
   <div class="owner-forms">
@@ -124,19 +129,19 @@
       <label for="withdrawToInput">提取协议费收款地址</label>
       <input id="withdrawToInput" type="text" placeholder="0x..." required>
       <div class="hint" id="withdrawHint">当前暂无可提取协议费</div>
-      <button type="submit" class="refresh-btn" id="withdrawFeesBtn" disabled>提取协议费</button>
+      <button type="submit" class="refresh-btn btn-sm" id="withdrawFeesBtn" disabled>提取协议费</button>
     </form>
     <form class="owner-form" id="timeoutForm">
       <label for="deliveryTimeoutInput">调整配送超时（秒）</label>
       <input id="deliveryTimeoutInput" type="number" min="1" step="1" placeholder="例如 7200" required>
       <div class="hint">仅对新订单生效，不追溯已有订单</div>
-      <button type="submit" class="refresh-btn" id="updateTimeoutBtn">更新配送时限</button>
+      <button type="submit" class="refresh-btn btn-sm" id="updateTimeoutBtn">更新配送时限</button>
     </form>
     <form class="owner-form" id="stakeForm">
-      <label for="riderStakeInput">调整骑手质押（<span id="stakeCurrencyUnit">ETH</span>）</label>
+      <label for="riderStakeInput">调整骑手保证金（<span id="stakeCurrencyUnit">ETH</span>）</label>
       <input id="riderStakeInput" type="text" inputmode="decimal" placeholder="例如 0.01" required>
       <div class="hint">仅对之后抢单生效，不追溯在途订单</div>
-      <button type="submit" class="refresh-btn" id="updateStakeBtn">更新骑手质押</button>
+      <button type="submit" class="refresh-btn btn-sm" id="updateStakeBtn">更新保证金</button>
     </form>
     <form class="owner-form" id="tokenAllowlistForm">
       <label for="allowTokenAddr">ERC-20 白名单管理</label>
@@ -145,13 +150,13 @@
         <option value="true">允许支付</option>
         <option value="false">移除白名单</option>
       </select>
-      <button type="submit" class="refresh-btn" id="updateTokenAllowBtn">更新代币白名单</button>
+      <button type="submit" class="refresh-btn btn-sm" id="updateTokenAllowBtn">更新代币白名单</button>
     </form>
     <form class="owner-form" id="withdrawTokenFeesForm">
       <label for="withdrawTokenAddr">提取 ERC-20 协议费</label>
       <input id="withdrawTokenAddr" type="text" placeholder="代币合约地址 0x..." required>
       <input id="withdrawTokenTo" type="text" placeholder="收款地址 0x..." required>
-      <button type="submit" class="refresh-btn" id="withdrawTokenFeesBtn">提取代币协议费</button>
+      <button type="submit" class="refresh-btn btn-sm" id="withdrawTokenFeesBtn">提取代币协议费</button>
     </form>
   </div>
 </div>
@@ -164,7 +169,7 @@
       <input id="refundBps" type="number" min="0" max="10000" step="1" required placeholder="例如 3000 表示 30%">
     </label>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button type="submit" class="refresh-btn">连接管理员钱包并裁决</button>
+      <button type="submit" class="refresh-btn btn-sm">连接管理员钱包并裁决</button>
       <button type="button" class="btn btn-sm btn-ghost" onclick="this.closest('dialog').close()">关闭</button>
     </div>
   </form>
@@ -172,7 +177,7 @@
 
 <!-- Orders Table -->
 <div class="orders-section">
-  <h2>📋 全部订单</h2>
+  <h2>全部订单</h2>
   <div class="pager-bar" id="adminPager" hidden>
     <button type="button" id="adminPrevBtn">上一页</button>
     <span id="adminPageLabel">第 1 / 1 页</span>
@@ -183,7 +188,7 @@
       <thead>
         <tr>
           <th>#ID</th>
-          <th>用户</th>
+          <th>顾客</th>
           <th>商家</th>
           <th>骑手</th>
           <th>餐费</th>
@@ -200,23 +205,32 @@
 
 <!-- Event Stream -->
 <div class="events-section">
-  <h2>⚡ 实时事件流</h2>
+  <h2>实时事件流</h2>
   <div class="event-list" id="eventList">
     <div class="event-item" style="color:var(--muted);justify-content:center;font-family:inherit">等待事件...</div>
   </div>
 </div>
 </div>
 
-<!-- Bottom Nav (Mobile) -->
-<div class="bottom-nav">
-  <a class="nav-link" href="customer.html"><span class="nav-icon">👤</span>用户端</a>
-  <a class="nav-link" href="merchant.html"><span class="nav-icon">🏪</span>商家端</a>
-  <a class="nav-link" href="rider.html"><span class="nav-icon">🛵</span>骑手端</a>
-  <a class="nav-link active" href="admin.html"><span class="nav-icon">🛠️</span>平台端</a>
-</div>
+<nav class="bottom-nav" aria-label="底部导航">
+  <a class="nav-link" href="index.html" data-chain-link><span id="navHomeIcon"></span>外卖</a>
+  <a class="nav-link" href="customer.html"><span id="navOrderIcon"></span>点餐</a>
+  <a class="nav-link" href="merchant.html"><span id="navMerchantIcon"></span>商家</a>
+  <a class="nav-link" href="rider.html"><span id="navRiderIcon"></span>骑手</a>
+</nav>
 
 <script>
 const STATUS_MAP = ['Pending','Accepted','Delivering','Delivered','Completed','Cancelled','Disputed'];
+if (window.WEB3_FOOD_ART) {
+  const art = window.WEB3_FOOD_ART;
+  const bi = document.getElementById('backIcon');
+  if (bi) bi.innerHTML = art.icon('chevronLeft', 16);
+  const mapNav = { navHomeIcon: 'home', navOrderIcon: 'orders', navMerchantIcon: 'store', navRiderIcon: 'rider' };
+  for (const [id, name] of Object.entries(mapNav)) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = art.icon(name, 20);
+  }
+}
 const STATUS_COLORS = {
   Pending: 'pending', Accepted: 'accepted', Delivering: 'delivering',
   Delivered: 'delivered', Completed: 'completed', Cancelled: 'cancelled', Disputed: 'disputed'
@@ -477,7 +491,7 @@ function renderOrdersTable() {
       <td>#${o.id}</td>
       <td title="${o.customer}">${o.customer.slice(0, 8)}...</td>
       <td title="${o.merchant}">${o.merchant.slice(0, 8)}...</td>
-      <td title="${rider === '待抢单' ? '' : o.rider}" style="color:${rider === '待抢单' ? '#ff9800' : 'inherit'}">${rider}</td>
+      <td title="${rider === '待抢单' ? '' : o.rider}" style="color:${rider === '待抢单' ? 'var(--brand)' : 'inherit'}">${rider}</td>
       <td>${foodAmt}${suffix}</td>
       <td>${delAmt}${suffix}</td>
       <td>${ethers.formatEther(o.amount)}${suffix}</td>
