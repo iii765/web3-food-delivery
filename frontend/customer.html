@@ -60,7 +60,7 @@
             <div class="mode-tabs" role="tablist">
               <button type="button" class="mode-tab active" id="modeStorefront">本店菜单</button>
               <button type="button" class="mode-tab" id="modeReviews">顾客评价 (<span id="storeReviewCount">0</span>)</button>
-              <button type="button" class="mode-tab" id="modeCustom">链上直单</button>
+              <button type="button" class="mode-tab hidden" id="modeCustom">链上直单</button>
             </div>
 
             <div id="storefrontPane">
@@ -242,8 +242,8 @@
           <div class="card-title">Web3 钱包与隐私设置</div>
           <div class="network-row" style="margin-bottom:10px">
             <div class="network-toggle">
-              <button class="network-btn active" data-chainid="31337">Hardhat Local</button>
-              <button class="network-btn" data-chainid="10143">Monad Testnet</button>
+              <button class="network-btn" data-chainid="31337">Hardhat Local</button>
+              <button class="network-btn active" data-chainid="10143">Monad Testnet</button>
             </div>
             <div class="network-context">结算币种 <strong data-currency></strong></div>
           </div>
@@ -990,7 +990,6 @@
           paymentMode = radio.value;
           document.getElementById('payOptSandbox').classList.toggle('active', paymentMode === 'sandbox');
           document.getElementById('payOptWeb3').classList.toggle('active', paymentMode === 'web3');
-          document.getElementById('encryptedDeliveryGroup').classList.toggle('hidden', paymentMode !== 'web3');
           syncCart();
         };
       });
@@ -1109,9 +1108,10 @@
               } catch {}
             }
             await api.payOrder(created.order.id, { paymentMode: 'web3', chainId, chainOrderId, txHash: tx.hash });
-            // 可选加密隐私信息
-            const dAddr = document.getElementById('deliveryAddressInput').value.trim();
-            const dPhone = document.getElementById('deliveryPhoneInput').value.trim();
+            // 可选加密隐私信息（自动复用上方已选收货地址与电话，无需用户重复手填）
+            const selectedAddrObj = addresses.find(a => a.id === selectedAddressId);
+            const dAddr = (document.getElementById('deliveryAddressInput').value.trim()) || (selectedAddrObj?.addressLine || '');
+            const dPhone = (document.getElementById('deliveryPhoneInput').value.trim()) || (selectedAddrObj?.phone || '');
             if (vaultContract && chainOrderId && (dAddr || dPhone)) {
               try {
                 const merchantPub = await vaultContract.getEncryptionKey(merchantWallet);

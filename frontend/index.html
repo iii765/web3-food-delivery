@@ -161,9 +161,8 @@
       const art = window.WEB3_FOOD_ART;
       const esc = api.esc;
       const networks = window.WEB3_FOOD_CONFIG.networks;
-      const isLocal = !location.hostname || location.hostname === '127.0.0.1' || location.hostname === 'localhost';
       const queryChain = new URLSearchParams(location.search).get('chain');
-      let activeChain = Object.hasOwn(networks, queryChain) ? queryChain : (isLocal ? '31337' : '10143');
+      let activeChain = Object.hasOwn(networks, queryChain) ? queryChain : '10143';
       let activeCat = 'all';
       let activeSort = 'default';
       let keyword = '';

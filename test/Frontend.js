@@ -187,15 +187,17 @@ describe("T0 前端", function () {
     const os = require("node:os");
     const path = require("node:path");
     const source = fs.readFileSync(require.resolve("../frontend/order-ui"), "utf8");
-    const loadAtHost = hostname => vm.runInNewContext(source + "\norderUI", {
+    const loadAtHost = (hostname, search = "") => vm.runInNewContext(source + "\norderUI", {
       window: { WEB3_FOOD_CONFIG: require("../frontend/config") },
-      location: { search: "", hostname },
+      location: { search, hostname },
       URLSearchParams,
     });
     expect(loadAtHost("iii765.github.io").network.chainId).to.equal(10143);
     expect(loadAtHost("iii765.github.io").network.currency).to.equal("MON");
-    expect(loadAtHost("127.0.0.1").network.chainId).to.equal(31337);
-    expect(loadAtHost("127.0.0.1").network.currency).to.equal("ETH");
+    expect(loadAtHost("127.0.0.1").network.chainId).to.equal(10143);
+    expect(loadAtHost("127.0.0.1").network.currency).to.equal("MON");
+    expect(loadAtHost("127.0.0.1", "?chain=31337").network.chainId).to.equal(31337);
+    expect(loadAtHost("127.0.0.1", "?chain=31337").network.currency).to.equal("ETH");
 
     const { buildSite } = require("../scripts/build-site");
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "web3-food-site-"));
