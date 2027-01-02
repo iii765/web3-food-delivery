@@ -129,11 +129,18 @@
     getOrder: (id) => request(`/api/orders/${id}`),
     cancelOrder: (id) => request(`/api/orders/${id}/cancel`, { method: "POST" }),
     acceptOrder: (id) => request(`/api/orders/${id}/accept`, { method: "POST" }),
+    rejectOrder: (id, reason) => request(`/api/orders/${id}/reject`, { method: "POST", body: { reason } }),
     selfDelivery: (id) => request(`/api/orders/${id}/self-delivery`, { method: "POST" }),
     claimOrder: (id) => request(`/api/orders/${id}/claim`, { method: "POST" }),
-    deliverOrder: (id) => request(`/api/orders/${id}/deliver`, { method: "POST" }),
+    pickupOrder: (id, pickupCode) => request(`/api/orders/${id}/pickup`, { method: "POST", body: { pickupCode } }),
+    reportIncident: (id, payload) => request(`/api/orders/${id}/incident`, { method: "POST", body: payload }),
+    deliverOrder: (id, payload = {}) => request(`/api/orders/${id}/deliver`, { method: "POST", body: payload }),
     confirmOrder: (id) => request(`/api/orders/${id}/confirm`, { method: "POST" }),
-    disputeOrder: (id, reason) => request(`/api/orders/${id}/dispute`, { method: "POST", body: { reason } }),
+    disputeOrder: (id, payload) =>
+      request(`/api/orders/${id}/dispute`, {
+        method: "POST",
+        body: typeof payload === "string" ? { reason: payload } : payload,
+      }),
     reviewOrder: (id, payload) => request(`/api/orders/${id}/review`, { method: "POST", body: payload }),
     // Merchant
     getMerchantStore: () => request("/api/merchant/store"),
@@ -145,6 +152,7 @@
     // Rider
     getRiderProfile: () => request("/api/rider/profile"),
     updateRiderProfile: (payload) => request("/api/rider/profile", { method: "PUT", body: payload }),
+    topupRiderDeposit: (amount) => request("/api/rider/deposit", { method: "POST", body: { amount } }),
     getRiderPool: () => request("/api/rider/pool"),
     // Admin
     getAdminOverview: () => request("/api/admin/overview"),

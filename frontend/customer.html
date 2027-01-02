@@ -372,6 +372,37 @@
     </div>
   </div>
 
+  <!-- 发起售后 / 争议弹层 -->
+  <div class="sheet-backdrop center-desktop hidden" id="disputeSheetBackdrop" role="dialog" aria-modal="true" aria-label="申请售后与争议">
+    <div class="bottom-sheet">
+      <div class="sheet-header">
+        <span class="sheet-title" id="disputeSheetTitle">申请售后 / 发起争议</span>
+        <button type="button" class="sheet-close" id="closeDisputeSheet" aria-label="关闭"></button>
+      </div>
+      <form id="disputeForm">
+        <div class="form-group">
+          <label class="form-label" for="disputeCategory">问题类型</label>
+          <select class="form-input" id="disputeCategory">
+            <option value="not_received">未收到外卖（骑手误点送达/丢失）</option>
+            <option value="quality_defect">漏送菜 / 送错餐 / 包装破损 / 异物</option>
+            <option value="food_safety">餐品变质 / 疑似食安问题（触发平台熔断审查）</option>
+            <option value="other">其他问题</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="disputeReason">具体说明</label>
+          <textarea class="form-input" id="disputeReason" rows="3" placeholder="请描述遇到的问题，平台将结合取送码、送达照片与凭证裁决退款比例" required></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">上传凭证照片（最多 3 张，选填）</label>
+          <input type="file" id="disputePhotoFile" accept="image/png,image/jpeg,image/webp" style="font-size:12.5px" />
+          <div class="proof-thumb-row" id="disputeThumbs"></div>
+        </div>
+        <button type="submit" class="btn btn-danger">提交售后申请</button>
+      </form>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toastBox" role="status" aria-live="polite"></div>
 
   <script>
@@ -391,6 +422,7 @@
       document.getElementById('closeCheckoutSheet').innerHTML = art.icon('close', 18);
       document.getElementById('closeAddrSheet').innerHTML = art.icon('close', 18);
       document.getElementById('closeReviewSheet').innerHTML = art.icon('close', 18);
+      document.getElementById('closeDisputeSheet').innerHTML = art.icon('close', 18);
       document.getElementById('navHomeIcon').innerHTML = art.icon('home', 20);
       document.getElementById('navOrderIcon').innerHTML = art.icon('orders', 20);
       document.getElementById('navMineIcon').innerHTML = art.icon('user', 20);
@@ -1108,6 +1140,26 @@
           const canCancel = ['pending_payment', 'pending'].includes(o.status);
           const canConfirm = o.status === 'delivered';
           const canReview = o.status === 'completed' && !o.review;
+          const canDispute = ['accepted', 'delivering', 'delivered', 'completed'].includes(o.status);
+          const showDeliveryCode = ['pending', 'accepted', 'delivering'].includes(o.status) && o.deliveryCode;
+          const codeHtml = showDeliveryCode
+            ? `<div class="code-pill${o.deliveryCodeRequired ? '' : ' safe'}">收货口令 <strong>${esc(o.deliveryCode)}</strong><span style="font-weight:500">${o.deliveryCodeRequired ? '（本单须当面口令核销）' : '（当面签收时告知骑手）'}</span></div>`
+            : '';
+          const proofHtml = o.deliveryProofUrl
+            ? `<div class="proof-thumb-row"><a href="${esc(o.deliveryProofUrl)}" target="_blank" rel="noopener"><img class="proof-thumb" src="${esc(o.deliveryProofUrl)}" alt="送达照片" /></a><span style="font-size:11.5px;color:var(--muted);align-self:center">骑手送达现场留证</span></div>`
+            : '';
+          const rejectHtml = o.rejectReason
+            ? `<div class="risk-note danger">商家拒单原因：${esc(o.rejectReason)}（已自动原路退款）</div>`
+            : '';
+          const autoConfirmHtml = o.status === 'delivered' && o.autoConfirmAt
+            ? `<div class="risk-note">若无异议，系统将于 ${api.formatOrderTime(o.autoConfirmAt)} 自动确认收货并结算</div>`
+            : '';
+          const disputeHtml = o.status === 'disputed'
+            ? `<div class="risk-note danger">争议处理中：${esc(o.disputeReason)}</div>`
+            : '';
+          const rulingHtml = o.resolutionNote
+            ? `<div class="risk-note">${esc(o.resolutionNote)}${o.refundBps > 0 ? `（退款 ${(o.refundBps / 100).toFixed(0)}% · ${esc(o.refundAmount)} ${esc(o.currency)}）` : ''}</div>`
+            : '';
           const chainHtml = o.paymentMode === 'web3' && o.txHash ? `
             <details class="chain-record" style="margin-top:8px">
               <summary>链上记录</summary>
@@ -1128,11 +1180,17 @@
                 <span class="status-badge ${sm.cls}">${sm.label}</span>
               </div>
               ${renderOrderProgressBar(o.status)}
+              ${codeHtml}
               <div class="order-items-brief">
                 <div>${itemLine}</div>
                 <div style="font-size:12px;color:var(--muted);margin-top:3px">配送至：${esc(o.addressSnapshot?.addressLine || '')} ${esc(o.addressSnapshot?.recipientName || '')}</div>
-                ${o.rider ? `<div style="font-size:12px;color:var(--success);margin-top:2px">骑手：${esc(o.rider.name)}（${esc(o.rider.vehicle)}）</div>` : (o.selfDelivery ? `<div style="font-size:12px;color:var(--brand);margin-top:2px">商家自配送</div>` : '')}
+                ${o.rider ? `<div style="font-size:12px;color:var(--success);margin-top:2px">骑手：${esc(o.rider.name)}（${esc(o.rider.vehicle)}）${o.pickedUpAt ? ' · 已核码取餐' : ' · 前往门店取餐'}</div>` : (o.selfDelivery ? `<div style="font-size:12px;color:var(--brand);margin-top:2px">商家自配送</div>` : '')}
                 ${o.note ? `<div style="font-size:12px;color:var(--muted);margin-top:2px">备注：${esc(o.note)}</div>` : ''}
+                ${proofHtml}
+                ${rejectHtml}
+                ${autoConfirmHtml}
+                ${disputeHtml}
+                ${rulingHtml}
                 ${o.review ? `<div style="font-size:12px;color:var(--brand);margin-top:4px">已评价：商家 ${o.review.merchantScore} 星${o.review.merchantComment ? ' · ' + esc(o.review.merchantComment) : ''}</div>` : ''}
               </div>
               <div class="order-card-foot">
@@ -1140,6 +1198,7 @@
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   ${canCancel ? `<button type="button" class="btn btn-sm btn-ghost" data-cancel-order="${o.id}">取消订单</button>` : ''}
                   ${canConfirm ? `<button type="button" class="btn btn-sm btn-success" data-confirm-order="${o.id}">确认收货</button>` : ''}
+                  ${canDispute ? `<button type="button" class="btn btn-sm btn-ghost" data-dispute-order="${o.id}" style="color:var(--danger)">售后/争议</button>` : ''}
                   ${canReview ? `<button type="button" class="btn btn-sm btn-primary" data-review-order="${o.id}">评价晒单</button>` : ''}
                   <a class="btn btn-sm btn-outline" href="customer.html?store=${encodeURIComponent(o.storeSlug || o.storeId)}">再来一单</a>
                 </div>
@@ -1171,7 +1230,61 @@
         box.querySelectorAll('[data-review-order]').forEach(btn => {
           btn.onclick = () => openReviewModal(btn.dataset.reviewOrder);
         });
+        box.querySelectorAll('[data-dispute-order]').forEach(btn => {
+          btn.onclick = () => openDisputeModal(btn.dataset.disputeOrder);
+        });
       }
+
+      // -------- DISPUTE MODAL --------
+      let disputingOrderId = null;
+      let disputeEvidenceUrls = [];
+      function openDisputeModal(orderId) {
+        const o = myOrders.find(x => String(x.id) === String(orderId));
+        if (!o) return;
+        disputingOrderId = o.id;
+        disputeEvidenceUrls = [];
+        document.getElementById('disputeSheetTitle').textContent = `售后 / 争议 · ${o.orderNo}`;
+        document.getElementById('disputeForm').reset();
+        document.getElementById('disputeThumbs').innerHTML = '';
+        document.getElementById('disputeSheetBackdrop').classList.remove('hidden');
+      }
+      document.getElementById('closeDisputeSheet').onclick = () => document.getElementById('disputeSheetBackdrop').classList.add('hidden');
+      document.getElementById('disputeSheetBackdrop').onclick = (e) => {
+        if (e.target.id === 'disputeSheetBackdrop') e.target.classList.add('hidden');
+      };
+      document.getElementById('disputePhotoFile').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (disputeEvidenceUrls.length >= 3) return showToast('最多上传 3 张凭证照片');
+        try {
+          const res = await api.uploadImage(file);
+          disputeEvidenceUrls.push(res.url);
+          document.getElementById('disputeThumbs').innerHTML = disputeEvidenceUrls
+            .map(u => `<img class="proof-thumb" src="${esc(u)}" alt="凭证" />`).join('');
+          showToast('凭证已上传');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      document.getElementById('disputeForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!disputingOrderId) return;
+        try {
+          const res = await api.disputeOrder(disputingOrderId, {
+            category: document.getElementById('disputeCategory').value,
+            reason: document.getElementById('disputeReason').value.trim(),
+            evidenceUrls: disputeEvidenceUrls,
+          });
+          document.getElementById('disputeSheetBackdrop').classList.add('hidden');
+          const notes = [];
+          if (res.storeCircuitBreaker) notes.push('该门店已触发食安熔断暂停营业');
+          if (res.customerStrictTriggered) notes.push('后续订单将启用当面口令签收');
+          showToast(`售后申请已提交${notes.length ? '（' + notes.join('；') + '）' : ''}`);
+          await loadOrders();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
 
       // -------- REVIEW MODAL --------
       let reviewingOrderId = null;

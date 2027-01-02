@@ -95,7 +95,10 @@
           <strong id="riderOnlineText">开工接单中</strong>
           <div style="font-size:12px;color:var(--muted);margin-top:2px" id="riderSummarySub">--</div>
         </div>
-        <button type="button" class="btn btn-sm btn-outline" id="toggleOnlineBtn">切换为收工</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-sm btn-ghost" id="topupDepositBtn">保证金 +0.05</button>
+          <button type="button" class="btn btn-sm btn-outline" id="toggleOnlineBtn">切换为收工</button>
+        </div>
       </div>
 
       <div class="wb-tabs" role="tablist">
@@ -297,7 +300,7 @@
         document.getElementById('riderOnlineDot').classList.toggle('on', on);
         document.getElementById('riderOnlineText').textContent = on ? '开工接单中' : '已收工休息';
         document.getElementById('toggleOnlineBtn').textContent = on ? '切换为收工' : '恢复开工';
-        document.getElementById('riderSummarySub').textContent = `${riderProfile.name} · ${riderProfile.vehicle} · ${riderProfile.serviceArea || '未设片区'} · 累计完成 ${riderProfile.completedCount || 0} 单`;
+        document.getElementById('riderSummarySub').textContent = `${riderProfile.name} · ${riderProfile.vehicle} · 保证金 ${riderProfile.depositBalance || '0.05'} ${currency} · 完成 ${riderProfile.completedCount || 0} 单 · 异常 ${riderProfile.incidentCount || 0}`;
         document.getElementById('profileRiderName').value = riderProfile.name;
         document.getElementById('profileRiderVehicle').value = riderProfile.vehicle;
         document.getElementById('profileRiderArea').value = riderProfile.serviceArea || '';
@@ -310,6 +313,15 @@
           await api.updateRiderProfile({ online: !riderProfile.online });
           await loadProfile();
           showToast(riderProfile.online ? '已开工，可以开始抢单' : '已收工休息');
+        } catch (e) { showToast(e.message); }
+      };
+
+      document.getElementById('topupDepositBtn').onclick = async () => {
+        try {
+          await api.topupRiderDeposit('0.05');
+          await loadProfile();
+          await refreshOrders();
+          showToast('演示保证金已增加 +0.05');
         } catch (e) { showToast(e.message); }
       };
 
@@ -345,38 +357,67 @@
         document.getElementById('historyCount').textContent = String(history.length);
 
         document.getElementById('poolOrders').innerHTML = poolOrders.length
-          ? poolOrders.map(o => `
+          ? poolOrders.map(o => {
+              const insufficient = riderProfile && Number(riderProfile.depositBalance || 0) < Number(o.foodAmount || 0);
+              return `
             <div class="order-item">
               <div class="order-item-header">
                 <span class="order-id">${esc(o.storeName)} · ${esc(o.orderNo)}</span>
                 <span class="order-reward num">配送费 ${esc(o.deliveryFee)} ${esc(o.currency)}</span>
               </div>
               <div class="order-meta">
+                餐费价值：${esc(o.foodAmount)} ${esc(o.currency)}（要求保证金 ≥ ${esc(o.foodAmount)}）<br>
                 送达地址：${esc(o.addressSnapshot?.addressLine || '')}<br>
                 菜品：${(o.items || []).map(i => `${esc(i.name)} × ${i.qty}`).join('、')} · ${api.formatOrderTime(o.acceptedAt || o.createdAt)}
               </div>
+              ${insufficient ? `<div class="risk-note danger">保证金不足（当前 ${esc(riderProfile.depositBalance)}），请先点击上方「保证金 +0.05」</div>` : ''}
               <div class="order-actions">
-                <button type="button" class="btn btn-sm btn-claim" data-claim="${o.id}">立即抢单</button>
+                <button type="button" class="btn btn-sm btn-claim" data-claim="${o.id}" ${insufficient ? 'disabled' : ''}>立即抢单</button>
               </div>
-            </div>`).join('')
+            </div>`;
+            }).join('')
           : '<div class="empty-state">当前抢单大厅暂无待接订单</div>';
 
         document.getElementById('deliveringOrders').innerHTML = delivering.length
-          ? delivering.map(o => `
+          ? delivering.map(o => {
+              const picked = Boolean(o.pickedUpAt);
+              const pickupBox = !picked ? `
+                <div class="inline-action-box">
+                  <div style="font-size:12.5px;font-weight:700;color:var(--text)">第一步：到店核对封签并输入 4 位取餐码</div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <input class="form-input num" id="pickupCode-${o.id}" placeholder="向商家索取 4 位取餐码" maxlength="4" style="width:180px" />
+                    <button type="button" class="btn btn-sm btn-accept" data-pickup="${o.id}">确认已取餐</button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-release="${o.id}">未取餐免责转单</button>
+                  </div>
+                </div>` : `
+                <div class="inline-action-box">
+                  <div style="font-size:12.5px;font-weight:700;color:var(--success)">✓ 已核码取餐 · 第二步：完成送达验证</div>
+                  <div style="font-size:12px;color:var(--muted)">${o.deliveryCodeRequired ? '本单为高价值或风控订单，必须输入顾客 4 位收货码' : '输入顾客 4 位收货码，或上传无接触送达现场照片'}</div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                    <input class="form-input num" id="deliveryCode-${o.id}" placeholder="顾客 4 位收货码" maxlength="4" style="width:160px" />
+                    <input type="file" id="proofFile-${o.id}" data-proof-upload="${o.id}" accept="image/png,image/jpeg,image/webp" style="font-size:12px;max-width:190px" />
+                    <input type="hidden" id="proofUrl-${o.id}" value="" />
+                    <button type="button" class="btn btn-sm btn-deliver" data-deliver="${o.id}">确认已送达</button>
+                  </div>
+                  <div id="proofPreview-${o.id}" class="proof-thumb-row"></div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed var(--line)">
+                    <button type="button" class="btn btn-sm btn-ghost" data-incident="${o.id}" style="color:var(--danger)">上报意外 / 洒餐（转保障基金处理）</button>
+                  </div>
+                </div>`;
+              return `
             <div class="order-item">
               <div class="order-item-header">
                 <span class="order-id">${esc(o.storeName)} · ${esc(o.orderNo)}</span>
-                <span class="status-badge status-Delivering">配送中</span>
+                <span class="status-badge status-Delivering">${picked ? '配送中（已取餐）' : '待到店取餐'}</span>
               </div>
               <div class="order-meta">
                 收货人：${esc(o.addressSnapshot?.recipientName || '')} · ${esc(o.addressSnapshot?.phone || '')}<br>
                 送达地址：${esc(o.addressSnapshot?.addressLine || '')}<br>
                 配送费：${esc(o.deliveryFee)} ${esc(o.currency)} ${o.note ? `· 备注：${esc(o.note)}` : ''}
               </div>
-              <div class="order-actions">
-                <button type="button" class="btn btn-sm btn-deliver" data-deliver="${o.id}">确认已送达</button>
-              </div>
-            </div>`).join('')
+              ${pickupBox}
+            </div>`;
+            }).join('')
           : '<div class="empty-state">暂无配送中订单</div>';
 
         document.getElementById('historyOrders').innerHTML = history.length
@@ -399,20 +440,70 @@
           btn.onclick = async () => {
             try {
               await api.claimOrder(btn.dataset.claim);
-              showToast('抢单成功！请前往「我的配送」查看');
+              showToast('抢单成功！到店后请向商家核对 4 位取餐码');
               await refreshOrders();
+            } catch (e) { showToast(e.message); }
+          };
+        });
+        document.querySelectorAll('[data-pickup]').forEach(btn => {
+          btn.onclick = async () => {
+            const oid = btn.dataset.pickup;
+            const code = (document.getElementById(`pickupCode-${oid}`)?.value || '').trim();
+            try {
+              await api.pickupOrder(oid, code);
+              showToast('取餐核验成功，请注意配送安全');
+              await refreshOrders();
+            } catch (e) { showToast(e.message); }
+          };
+        });
+        document.querySelectorAll('[data-release]').forEach(btn => {
+          btn.onclick = async () => {
+            const reason = prompt('未取餐免责转单原因（例如：临时车辆故障）', '临时车辆故障');
+            if (reason === null) return;
+            try {
+              await api.reportIncident(btn.dataset.release, { type: '未取餐转单', note: reason || '无法前往取餐' });
+              showToast('已免责释放订单回抢单池');
+              await refreshOrders();
+            } catch (e) { showToast(e.message); }
+          };
+        });
+        document.querySelectorAll('[data-proof-upload]').forEach(input => {
+          input.addEventListener('change', async () => {
+            const oid = input.dataset.proofUpload;
+            const file = input.files && input.files[0];
+            if (!file) return;
+            try {
+              const res = await api.uploadImage(file);
+              document.getElementById(`proofUrl-${oid}`).value = res.url;
+              document.getElementById(`proofPreview-${oid}`).innerHTML = `<img class="proof-thumb" src="${esc(res.url)}" alt="送达照片" />`;
+              showToast('送达照片已上传');
+            } catch (e) { showToast(e.message); }
+          });
+        });
+        document.querySelectorAll('[data-incident]').forEach(btn => {
+          btn.onclick = async () => {
+            const oid = btn.dataset.incident;
+            const note = prompt('请说明意外情况（如：雨天滑倒洒餐、车辆爆胎），平台将按保障基金审核处理');
+            if (!note || !note.trim()) return;
+            try {
+              await api.reportIncident(oid, { type: '餐品毁损/意外', note: note.trim() });
+              showToast('已上报异常并冻结结算，等待平台核实');
+              await Promise.all([loadProfile(), refreshOrders()]);
             } catch (e) { showToast(e.message); }
           };
         });
         document.querySelectorAll('[data-deliver]').forEach(btn => {
           btn.onclick = async () => {
+            const oid = btn.dataset.deliver;
+            const deliveryCode = (document.getElementById(`deliveryCode-${oid}`)?.value || '').trim();
+            const proofUrl = (document.getElementById(`proofUrl-${oid}`)?.value || '').trim();
             try {
-              const o = myOrders.find(x => String(x.id) === btn.dataset.deliver);
+              const o = myOrders.find(x => String(x.id) === oid);
+              await api.deliverOrder(oid, { deliveryCode, proofUrl });
               if (o && o.paymentMode === 'web3' && o.chainOrderId && contract) {
                 try { await (await contract.confirmDelivery(o.chainOrderId)).wait(); } catch {}
               }
-              await api.deliverOrder(btn.dataset.deliver);
-              showToast('已标记送达，等待顾客确认收货');
+              showToast('已标记送达，到期未申诉将自动确认结算');
               await refreshOrders();
             } catch (e) { showToast(e.message); }
           };

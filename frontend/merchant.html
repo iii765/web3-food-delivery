@@ -156,6 +156,7 @@
       <div id="mPaneSettings" class="hidden">
         <div class="card">
           <div class="card-title">店铺基础资料 <span class="section-count" id="storeStatusBadge">营业中</span></div>
+          <div id="storeRiskBadges" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px"></div>
           <form id="storeForm" style="display:flex;flex-direction:column;gap:10px">
             <div class="form-group" style="margin:0">
               <label class="form-label" for="shopName">门店名称</label>
@@ -366,6 +367,13 @@
         document.getElementById('shopWallet').value = storeInfo.walletAddress || '';
         document.getElementById('storeStatusBadge').textContent = storeInfo.isOpen ? '营业中' : '已打烊';
         document.getElementById('toggleStoreOpenBtn').textContent = storeInfo.isOpen ? '切换为打烊' : '恢复营业';
+        const rb = document.getElementById('storeRiskBadges');
+        if (rb) {
+          rb.innerHTML = `
+            <span class="info-tag">累计拒单 ${storeInfo.rejectCount || 0}</span>
+            <span class="${(storeInfo.consecutiveRejects || 0) >= 2 ? 'promo-tag' : 'info-tag'}">连续拒单 ${storeInfo.consecutiveRejects || 0}/3（满3自动打烊）</span>
+            <span class="${(storeInfo.foodSafetyFlags || 0) >= 1 ? 'promo-tag' : 'info-tag'}">食安告警 ${storeInfo.foodSafetyFlags || 0}/2</span>`;
+        }
       }
 
       document.getElementById('storeForm').addEventListener('submit', async (e) => {
@@ -562,7 +570,9 @@
         document.getElementById('historyCount').textContent = String(history.length);
 
         document.getElementById('pendingOrders').innerHTML = pending.length
-          ? pending.map(o => renderOrderCard(o, `<button type="button" class="btn btn-sm btn-accept" data-accept="${o.id}">立即接单</button>`)).join('')
+          ? pending.map(o => renderOrderCard(o, `
+              <button type="button" class="btn btn-sm btn-accept" data-accept="${o.id}">立即接单</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-reject="${o.id}" style="color:var(--danger)">拒单秒退</button>`)).join('')
           : '<div class="empty-state">暂无待接订单</div>';
 
         document.getElementById('progressOrders').innerHTML = progress.length
@@ -570,12 +580,18 @@
               let btns = '';
               if (o.status === 'accepted') btns = `<button type="button" class="btn btn-sm btn-outline" data-self-del="${o.id}">改为商家自配送</button>`;
               if (o.status === 'delivering' && o.selfDelivery) btns = `<button type="button" class="btn btn-sm btn-success" data-deliver="${o.id}">自配送确认送达</button>`;
-              return renderOrderCard(o, btns);
+              const codeInfo = o.pickupCode && !o.selfDelivery
+                ? `<div class="code-pill${o.pickedUpAt ? ' safe' : ''}">取餐码 <strong>${esc(o.pickupCode)}</strong><span>${o.pickedUpAt ? '（骑手已核码取餐）' : '（出餐贴封签后告知骑手）'}</span></div>`
+                : '';
+              return renderOrderCard(o, btns).replace('<div class="order-meta">', `${codeInfo}<div class="order-meta">`);
             }).join('')
           : '<div class="empty-state">暂无进行中订单</div>';
 
         document.getElementById('historyOrders').innerHTML = history.length
-          ? history.map(o => renderOrderCard(o, '')).join('')
+          ? history.map(o => {
+              const extra = o.rejectReason ? `<div class="risk-note danger">拒单原因：${esc(o.rejectReason)}</div>` : (o.disputeReason ? `<div class="risk-note danger">争议：${esc(o.disputeReason)}</div>` : '');
+              return renderOrderCard(o, '').replace('</div>\n          </div>', `${extra}</div></div>`);
+            }).join('')
           : '<div class="empty-state">暂无历史订单</div>';
 
         document.querySelectorAll('[data-accept]').forEach(btn => {
@@ -586,8 +602,19 @@
                 try { await (await contract.acceptOrder(o.chainOrderId)).wait(); } catch {}
               }
               await api.acceptOrder(btn.dataset.accept);
-              showToast('接单成功，已进入骑手抢单池');
+              showToast('接单成功，已生成 4 位取餐码并推送骑手抢单池');
               await loadOrders();
+            } catch (e) { showToast(e.message); }
+          };
+        });
+        document.querySelectorAll('[data-reject]').forEach(btn => {
+          btn.onclick = async () => {
+            const reason = prompt('请输入拒单原因（如：食材售罄 / 订单繁忙 / 临时打烊）', '食材售罄');
+            if (!reason || !reason.trim()) return;
+            try {
+              const res = await api.rejectOrder(btn.dataset.reject, reason.trim());
+              showToast(res.autoPaused ? '已拒单；连续拒单 3 次，门店已自动暂停营业' : '已主动拒单并全额退款');
+              await Promise.all([loadOrders(), loadStore()]);
             } catch (e) { showToast(e.message); }
           };
         });

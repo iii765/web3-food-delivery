@@ -969,21 +969,35 @@ setInterval(refreshAll, 10000);
 
       document.getElementById('bizStoresList').innerHTML = (data.stores || []).map(s => `
         <div style="padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <span><strong>${esc(s.name)}</strong> (${s.dishCount}菜 · ${s.isOpen ? '营业' : '打烊'})</span>
+          <span><strong>${esc(s.name)}</strong> (${s.dishCount}菜 · ${s.isOpen ? '营业' : '打烊'} · 拒单 ${s.rejectCount || 0} · 食安告警 ${s.foodSafetyFlags || 0})</span>
           <button type="button" class="btn btn-sm ${s.approved ? 'btn-ghost' : 'btn-accept'}" data-approve-store="${s.id}" data-next="${!s.approved}">${s.approved ? '下线' : '通过'}</button>
         </div>`).join('') || '暂无门店';
 
       document.getElementById('bizRidersList').innerHTML = (data.riders || []).map(r => `
         <div style="padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <span><strong>${esc(r.name)}</strong> (${esc(r.vehicle)} · ${r.online ? '在线' : '收工'})</span>
+          <span><strong>${esc(r.name)}</strong> (${esc(r.vehicle)} · 保证金 ${esc(r.depositBalance || '0.05')} · 违约 ${r.violationCount || 0})</span>
           <button type="button" class="btn btn-sm ${r.approved ? 'btn-ghost' : 'btn-accept'}" data-approve-rider="${r.id}" data-next="${!r.approved}">${r.approved ? '停用' : '通过'}</button>
         </div>`).join('') || '暂无骑手';
 
       document.getElementById('bizOrdersBody').innerHTML = (data.orders || []).map(o => {
         const sm = api.statusMeta(o.status);
+        const catMap = { not_received: '未收到', quality_defect: '质量瑕疵', food_safety: '食安告警', rider_incident: '配送意外', other: '其他' };
+        const proofs = [
+          ...(o.deliveryProofUrl ? [o.deliveryProofUrl] : []),
+          ...(o.incidentPhotoUrl ? [o.incidentPhotoUrl] : []),
+          ...(o.disputeEvidenceUrls || []),
+        ].map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img class="proof-thumb" src="${esc(u)}" style="width:36px;height:36px" alt="证据" /></a>`).join(' ');
         const resolveBtns = o.status === 'disputed'
-          ? `<button type="button" class="btn btn-sm btn-ghost" data-res-ord="${o.id}" data-res="refund">退款</button> <button type="button" class="btn btn-sm btn-accept" data-res-ord="${o.id}" data-res="complete">结算</button>`
-          : '--';
+          ? `<div style="display:flex;flex-direction:column;gap:4px;min-width:190px;white-space:normal">
+              <div style="font-size:11.5px;color:#991B1B">[${catMap[o.disputeCategory] || '争议'}] ${esc(o.disputeReason)}</div>
+              ${proofs ? `<div class="proof-thumb-row">${proofs}</div>` : ''}
+              <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+                <input type="number" min="0" max="100" value="50" id="refPct-${o.id}" style="width:52px;padding:3px 5px;border:1px solid var(--line-strong);border-radius:6px;font-size:12px" />%
+                <label style="font-size:11px;display:inline-flex;align-items:center;gap:2px"><input type="checkbox" id="slash-${o.id}" />扣骑手押金</label>
+                <button type="button" class="btn btn-sm btn-accept" data-res-ord="${o.id}" style="min-height:26px;padding:2px 8px;font-size:11.5px">裁决</button>
+              </div>
+            </div>`
+          : (o.refundBps > 0 ? `已退 ${(o.refundBps / 100).toFixed(0)}%` : '--');
         return `<tr>
           <td>${esc(o.orderNo)}</td>
           <td>${esc(o.storeName)}</td>
@@ -1009,7 +1023,11 @@ setInterval(refreshAll, 10000);
       });
       document.querySelectorAll('[data-res-ord]').forEach(btn => {
         btn.onclick = async () => {
-          await api.resolveAdminOrder(btn.dataset.resOrd, { resolution: btn.dataset.res });
+          const oid = btn.dataset.resOrd;
+          const pct = Number(document.getElementById(`refPct-${oid}`)?.value ?? 100);
+          const bps = Math.max(0, Math.min(10000, Math.round(pct * 100)));
+          const slash = Boolean(document.getElementById(`slash-${oid}`)?.checked);
+          await api.resolveAdminOrder(oid, { refundBps: bps, slashRiderDeposit: slash });
           loadBizOverview();
         };
       });

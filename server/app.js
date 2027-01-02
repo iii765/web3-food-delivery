@@ -95,6 +95,8 @@ function publicUser(row) {
     displayName: row.display_name,
     phone: row.phone,
     walletAddress: row.wallet_address,
+    disputeCount: Number(row.dispute_count || 0),
+    requireDeliveryCode: Boolean(row.require_delivery_code),
     createdAt: row.created_at,
   };
 }
@@ -139,6 +141,9 @@ function mapRider(row) {
     online: Boolean(row.online),
     approved: Boolean(row.approved),
     completedCount: row.completed_count,
+    depositBalance: row.deposit_balance || "0.05",
+    incidentCount: Number(row.incident_count || 0),
+    violationCount: Number(row.violation_count || 0),
     createdAt: row.created_at,
   };
 }
@@ -157,6 +162,9 @@ function mapStore(row) {
     coverImage: sanitizeImageUrl(row.cover_image),
     isOpen: Boolean(row.is_open),
     approved: Boolean(row.approved),
+    rejectCount: Number(row.reject_count || 0),
+    consecutiveRejects: Number(row.consecutive_rejects || 0),
+    foodSafetyFlags: Number(row.food_safety_flags || 0),
     createdAt: row.created_at,
   };
 }
@@ -209,9 +217,61 @@ function createApp(options = {}) {
   const dbPath = options.dbPath || path.resolve(rootDir, "data", "app.sqlite");
   const uploadsDir = options.uploadsDir || path.resolve(rootDir, "data", "uploads");
   const frontendDir = options.frontendDir || path.resolve(rootDir, "frontend");
+  const autoConfirmMs = options.autoConfirmMs !== undefined ? Number(options.autoConfirmMs) : 2 * 60 * 60 * 1000;
+  const highValueWei = parseAmountWei("0.02");
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   const db = createDb(dbPath);
+
+  function random4Code() {
+    return String(crypto.randomInt(1000, 10000));
+  }
+
+  function completeOrderInternal(orderRow, now) {
+    db.exec("BEGIN");
+    try {
+      const upd = db
+        .prepare("UPDATE orders SET status = 'completed', completed_at = ? WHERE id = ? AND status = 'delivered'")
+        .run(now, orderRow.id);
+      if (!upd.changes) {
+        db.exec("COMMIT");
+        return false;
+      }
+      const items = safeJsonParse(orderRow.items_json, []);
+      const updDish = db.prepare("UPDATE dishes SET sales_count = sales_count + ? WHERE id = ?");
+      for (const item of items) {
+        if (item && item.dishId && Number(item.qty) > 0) {
+          updDish.run(Number(item.qty), Number(item.dishId));
+        }
+      }
+      if (orderRow.rider_user_id) {
+        db.prepare("UPDATE riders SET completed_count = completed_count + 1 WHERE user_id = ?").run(
+          orderRow.rider_user_id
+        );
+      }
+      db.exec("COMMIT");
+      return true;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  function autoConfirmExpiredOrders() {
+    const now = Date.now();
+    const expired = db
+      .prepare("SELECT * FROM orders WHERE status = 'delivered' AND auto_confirm_at IS NOT NULL AND auto_confirm_at <= ?")
+      .all(now);
+    for (const o of expired) {
+      completeOrderInternal(o, now);
+    }
+    return expired.length;
+  }
+
+  const autoConfirmTimer = setInterval(() => {
+    try { autoConfirmExpiredOrders(); } catch {}
+  }, 60 * 1000);
+  if (autoConfirmTimer.unref) autoConfirmTimer.unref();
 
   function createSession(userId) {
     const token = createSessionToken();
@@ -262,13 +322,22 @@ function createApp(options = {}) {
     return auth;
   }
 
-  function buildOrderDto(row) {
+  function buildOrderDto(row, viewer) {
     const store = db.prepare("SELECT id, slug, name, category, wallet_address FROM stores WHERE id = ?").get(row.store_id);
-    const customer = db.prepare("SELECT id, username, display_name, phone FROM users WHERE id = ?").get(row.customer_id);
+    const customer = db.prepare("SELECT id, username, display_name, phone, require_delivery_code FROM users WHERE id = ?").get(row.customer_id);
     const rider = row.rider_user_id
       ? db.prepare("SELECT u.id, u.display_name, u.phone, r.vehicle, r.service_area FROM users u LEFT JOIN riders r ON r.user_id = u.id WHERE u.id = ?").get(row.rider_user_id)
       : null;
     const review = db.prepare("SELECT * FROM reviews WHERE order_id = ?").get(row.id);
+
+    const viewerRole = viewer ? viewer.role : "";
+    const isOrderCustomer = Boolean(viewer && viewer.id === row.customer_id);
+    const isOrderMerchant = Boolean(viewer && viewer.id === row.merchant_user_id);
+    const isAdmin = viewerRole === "admin";
+    let isHighValue = false;
+    try { isHighValue = parseAmountWei(row.food_amount) >= highValueWei; } catch {}
+    const deliveryCodeRequired = Boolean((customer && customer.require_delivery_code) || isHighValue);
+    const evidenceUrls = safeJsonParse(row.dispute_evidence_urls || "[]", []);
 
     return {
       id: row.id,
@@ -303,7 +372,21 @@ function createApp(options = {}) {
       txHash: row.tx_hash,
       status: row.status,
       selfDelivery: Boolean(row.self_delivery),
+      pickupCode: (isOrderMerchant || isAdmin) ? (row.pickup_code || "") : undefined,
+      deliveryCode: (isOrderCustomer || isAdmin) ? (row.delivery_code || "") : undefined,
+      deliveryCodeRequired,
+      pickedUpAt: row.picked_up_at || null,
+      rejectReason: row.reject_reason || "",
+      deliveryProofUrl: sanitizeImageUrl(row.delivery_proof_url),
+      incidentType: row.incident_type || "",
+      incidentNote: row.incident_note || "",
+      incidentPhotoUrl: sanitizeImageUrl(row.incident_photo_url),
+      disputeCategory: row.dispute_category || "",
+      disputeEvidenceUrls: Array.isArray(evidenceUrls) ? evidenceUrls.map(sanitizeImageUrl).filter(Boolean) : [],
       disputeReason: row.dispute_reason,
+      refundBps: Number(row.refund_bps || 0),
+      refundAmount: row.refund_amount || "0",
+      autoConfirmAt: row.auto_confirm_at || null,
       resolutionNote: row.resolution_note,
       createdAt: row.created_at,
       paidAt: row.paid_at,
@@ -808,8 +891,8 @@ function createApp(options = {}) {
             food_amount, delivery_fee, total_amount, currency,
             payment_mode, chain_id, chain_order_id, tx_hash,
             status, self_delivery, dispute_reason, resolution_note,
-            created_at, paid_at
-          ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '', ?, ?)`
+            delivery_code, created_at, paid_at
+          ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '', ?, ?, ?)`
         )
         .run(
           makeOrderNo(),
@@ -828,17 +911,19 @@ function createApp(options = {}) {
           chainOrderId,
           txHash,
           initialStatus,
+          random4Code(),
           now,
           paidAt
         );
 
       const created = db.prepare("SELECT * FROM orders WHERE id = ?").get(Number(info.lastInsertRowid));
-      return sendJson(res, 201, { order: buildOrderDto(created) });
+      return sendJson(res, 201, { order: buildOrderDto(created, auth.user) });
     }
 
     if (pathname === "/api/orders" && method === "GET") {
       const auth = requireAuth(req, res);
       if (!auth) return;
+      autoConfirmExpiredOrders();
       const statusFilter = (url.searchParams.get("status") || "").trim();
       const params = [];
       let where = "";
@@ -861,13 +946,14 @@ function createApp(options = {}) {
       const rows = db
         .prepare(`SELECT * FROM orders ${where} ORDER BY id DESC LIMIT 100`)
         .all(...params);
-      return sendJson(res, 200, { orders: rows.map(buildOrderDto) });
+      return sendJson(res, 200, { orders: rows.map((r) => buildOrderDto(r, auth.user)) });
     }
 
     const orderActionMatch = /^\/api\/orders\/(\d+)(?:\/([a-z-]+))?$/.exec(pathname);
     if (orderActionMatch) {
       const auth = requireAuth(req, res);
       if (!auth) return;
+      autoConfirmExpiredOrders();
       const orderId = Number(orderActionMatch[1]);
       const action = orderActionMatch[2] || "";
       const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId);
@@ -883,7 +969,7 @@ function createApp(options = {}) {
         if (!isCustomer && !isMerchant && !isRider && !isAdmin && !canViewPool) {
           return sendJson(res, 403, { error: "无权查看该订单" });
         }
-        return sendJson(res, 200, { order: buildOrderDto(order) });
+        return sendJson(res, 200, { order: buildOrderDto(order, auth.user) });
       }
 
       if (action === "pay" && method === "POST") {
@@ -899,7 +985,7 @@ function createApp(options = {}) {
         db.prepare(
           "UPDATE orders SET status = 'pending', payment_mode = ?, chain_id = ?, chain_order_id = ?, tx_hash = ?, paid_at = ? WHERE id = ?"
         ).run(paymentMode, chainId, chainOrderId, txHash, Date.now(), orderId);
-        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
       }
 
       if (action === "cancel" && method === "POST") {
@@ -908,21 +994,43 @@ function createApp(options = {}) {
           return sendJson(res, 400, { error: "商家接单后无法直接取消" });
         }
         db.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").run(orderId);
-        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
       }
 
       if (action === "accept" && method === "POST") {
         if (!isMerchant && !isAdmin) return sendJson(res, 403, { error: "仅本店商家可接单" });
         if (order.status !== "pending") return sendJson(res, 400, { error: "订单当前不可接单" });
-        db.prepare("UPDATE orders SET status = 'accepted', accepted_at = ? WHERE id = ?").run(Date.now(), orderId);
-        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        const pickupCode = order.pickup_code || random4Code();
+        db.prepare("UPDATE orders SET status = 'accepted', accepted_at = ?, pickup_code = ? WHERE id = ?").run(Date.now(), pickupCode, orderId);
+        db.prepare("UPDATE stores SET consecutive_rejects = 0 WHERE id = ?").run(order.store_id);
+        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
+      }
+
+      if (action === "reject" && method === "POST") {
+        if (!isMerchant && !isAdmin) return sendJson(res, 403, { error: "仅本店商家可拒单" });
+        if (order.status !== "pending") return sendJson(res, 400, { error: "仅待接单订单可主动拒单" });
+        const body = await readJsonBody(req);
+        const reason = String(body.reason || "").trim().slice(0, 120);
+        if (!reason) return sendJson(res, 400, { error: "请选择或填写拒单原因" });
+        db.prepare("UPDATE orders SET status = 'cancelled', reject_reason = ?, refund_bps = 10000, refund_amount = total_amount WHERE id = ?").run(reason, orderId);
+        db.prepare("UPDATE stores SET reject_count = reject_count + 1, consecutive_rejects = consecutive_rejects + 1 WHERE id = ?").run(order.store_id);
+        const st = db.prepare("SELECT consecutive_rejects FROM stores WHERE id = ?").get(order.store_id);
+        let autoPaused = false;
+        if (st && st.consecutive_rejects >= 3) {
+          db.prepare("UPDATE stores SET is_open = 0 WHERE id = ?").run(order.store_id);
+          autoPaused = true;
+        }
+        return sendJson(res, 200, {
+          autoPaused,
+          order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user),
+        });
       }
 
       if (action === "self-delivery" && method === "POST") {
         if (!isMerchant && !isAdmin) return sendJson(res, 403, { error: "仅本店商家可操作自配送" });
         if (order.status !== "accepted") return sendJson(res, 400, { error: "请先接单再开启自配送" });
-        db.prepare("UPDATE orders SET status = 'delivering', self_delivery = 1 WHERE id = ?").run(orderId);
-        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        db.prepare("UPDATE orders SET status = 'delivering', self_delivery = 1, picked_up_at = ? WHERE id = ?").run(Date.now(), orderId);
+        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
       }
 
       if (action === "claim" && method === "POST") {
@@ -933,60 +1041,153 @@ function createApp(options = {}) {
         if (order.status !== "accepted" || order.self_delivery) {
           return sendJson(res, 400, { error: "该订单已被抢走或已转为自配送" });
         }
+        const depositWei = parseAmountWei(riderRow.deposit_balance || "0");
+        const foodWei = parseAmountWei(order.food_amount || "0");
+        if (depositWei < foodWei) {
+          return sendJson(res, 400, {
+            error: `保证金不足：当前 ${riderRow.deposit_balance}，本单需 ≥ ${order.food_amount}，请先补充保证金`,
+          });
+        }
         const upd = db
           .prepare(
             "UPDATE orders SET status = 'delivering', rider_user_id = ? WHERE id = ? AND status = 'accepted' AND self_delivery = 0"
           )
           .run(auth.user.id, orderId);
         if (!upd.changes) return sendJson(res, 409, { error: "抢单晚了一步，订单已被接走" });
-        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
+      }
+
+      if (action === "pickup" && method === "POST") {
+        if (!isRider && !isAdmin) return sendJson(res, 403, { error: "仅本单骑手可确认取餐" });
+        if (order.status !== "delivering" || order.self_delivery) return sendJson(res, 400, { error: "当前订单状态不可确认取餐" });
+        if (order.picked_up_at) {
+          return sendJson(res, 200, { order: buildOrderDto(order, auth.user) });
+        }
+        const body = await readJsonBody(req);
+        const code = String(body.pickupCode || "").trim();
+        if (order.pickup_code && code !== order.pickup_code) {
+          return sendJson(res, 400, { error: "取餐码不正确，请向商家核对 4 位取餐码" });
+        }
+        db.prepare("UPDATE orders SET picked_up_at = ? WHERE id = ?").run(Date.now(), orderId);
+        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
+      }
+
+      if (action === "incident" && method === "POST") {
+        if (!isRider) return sendJson(res, 403, { error: "仅本单骑手可上报配送异常" });
+        if (order.status !== "delivering" || order.self_delivery) return sendJson(res, 400, { error: "当前状态不支持上报配送异常" });
+        const body = await readJsonBody(req);
+        const type = String(body.type || "意外情况").trim().slice(0, 40);
+        const note = String(body.note || "").trim().slice(0, 200);
+        const photoUrl = sanitizeImageUrl(body.photoUrl);
+
+        if (!order.picked_up_at) {
+          // 未取餐：免责释放回抢单池，顾客与商家零损失
+          db.prepare(
+            "UPDATE orders SET status = 'accepted', rider_user_id = NULL, incident_type = ?, incident_note = ? WHERE id = ?"
+          ).run(type, note, orderId);
+          return sendJson(res, 200, {
+            released: true,
+            order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user),
+          });
+        }
+
+        // 已取餐：餐品毁损/意外，转入争议待平台/保险基金核实处理
+        if (!note) return sendJson(res, 400, { error: "已取餐异常请说明现场情况" });
+        db.prepare(
+          `UPDATE orders
+           SET status = 'disputed', dispute_category = 'rider_incident',
+               dispute_reason = ?, incident_type = ?, incident_note = ?, incident_photo_url = ?
+           WHERE id = ?`
+        ).run(`[配送意外/${type}] ${note}`, type, note, photoUrl, orderId);
+        db.prepare("UPDATE riders SET incident_count = incident_count + 1 WHERE user_id = ?").run(auth.user.id);
+        return sendJson(res, 200, {
+          released: false,
+          order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user),
+        });
       }
 
       if (action === "deliver" && method === "POST") {
         const canDeliver = (isRider && !order.self_delivery) || (isMerchant && Boolean(order.self_delivery)) || isAdmin;
         if (!canDeliver) return sendJson(res, 403, { error: "仅本单配送方可执行送达" });
         if (order.status !== "delivering") return sendJson(res, 400, { error: "当前订单不在配送中" });
-        db.prepare("UPDATE orders SET status = 'delivered', delivered_at = ? WHERE id = ?").run(Date.now(), orderId);
-        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        const body = await readJsonBody(req);
+        const deliveryCode = String(body.deliveryCode || "").trim();
+        const proofUrl = sanitizeImageUrl(body.proofUrl);
+
+        if (isRider && !order.self_delivery && order.pickup_code && !order.picked_up_at) {
+          return sendJson(res, 400, { error: "请先输入取餐码完成取餐确认" });
+        }
+
+        const custRow = db.prepare("SELECT require_delivery_code FROM users WHERE id = ?").get(order.customer_id);
+        let isHighValue = false;
+        try { isHighValue = parseAmountWei(order.food_amount) >= highValueWei; } catch {}
+        const strict = Boolean((custRow && custRow.require_delivery_code) || isHighValue);
+
+        if (deliveryCode) {
+          if (order.delivery_code && deliveryCode !== order.delivery_code) {
+            return sendJson(res, 400, { error: "收货码不正确，请向顾客核对 4 位口令" });
+          }
+        } else if (strict && !isAdmin) {
+          return sendJson(res, 400, { error: "本单为高价值或风控订单，必须核验顾客 4 位收货码" });
+        } else if (!proofUrl && !isAdmin) {
+          return sendJson(res, 400, { error: "无接触配送请上传送达现场照片，或输入顾客 4 位收货码" });
+        }
+
+        const now = Date.now();
+        db.prepare(
+          "UPDATE orders SET status = 'delivered', delivered_at = ?, auto_confirm_at = ?, delivery_proof_url = ? WHERE id = ?"
+        ).run(now, now + autoConfirmMs, proofUrl, orderId);
+        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
       }
 
       if (action === "confirm" && method === "POST") {
         if (!isCustomer && !isAdmin) return sendJson(res, 403, { error: "仅下单顾客可确认收货" });
         if (order.status !== "delivered") return sendJson(res, 400, { error: "等待配送完成后再确认收货" });
-        const now = Date.now();
-        db.exec("BEGIN");
-        try {
-          db.prepare("UPDATE orders SET status = 'completed', completed_at = ? WHERE id = ?").run(now, orderId);
-          const items = safeJsonParse(order.items_json, []);
-          const updDish = db.prepare("UPDATE dishes SET sales_count = sales_count + ? WHERE id = ?");
-          for (const item of items) {
-            if (item && item.dishId && Number(item.qty) > 0) {
-              updDish.run(Number(item.qty), Number(item.dishId));
-            }
-          }
-          if (order.rider_user_id) {
-            db.prepare("UPDATE riders SET completed_count = completed_count + 1 WHERE user_id = ?").run(
-              order.rider_user_id
-            );
-          }
-          db.exec("COMMIT");
-        } catch (err) {
-          db.exec("ROLLBACK");
-          throw err;
-        }
-        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        completeOrderInternal(order, Date.now());
+        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
       }
 
       if (action === "dispute" && method === "POST") {
         if (!isCustomer && !isMerchant && !isRider) return sendJson(res, 403, { error: "无权发起争议" });
-        if (!["accepted", "delivering", "delivered"].includes(order.status)) {
+        if (!["accepted", "delivering", "delivered", "completed"].includes(order.status)) {
           return sendJson(res, 400, { error: "当前状态不支持发起争议" });
         }
         const body = await readJsonBody(req);
+        const category = ["not_received", "quality_defect", "food_safety", "rider_incident", "other"].includes(body.category)
+          ? body.category
+          : "other";
         const reason = String(body.reason || "").trim().slice(0, 300);
         if (!reason) return sendJson(res, 400, { error: "请填写争议原因" });
-        db.prepare("UPDATE orders SET status = 'disputed', dispute_reason = ? WHERE id = ?").run(reason, orderId);
-        return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        const rawUrls = Array.isArray(body.evidenceUrls) ? body.evidenceUrls : [];
+        const evidenceUrls = rawUrls.map(sanitizeImageUrl).filter(Boolean).slice(0, 3);
+
+        db.prepare(
+          "UPDATE orders SET status = 'disputed', dispute_category = ?, dispute_reason = ?, dispute_evidence_urls = ? WHERE id = ?"
+        ).run(category, reason, JSON.stringify(evidenceUrls), orderId);
+
+        let customerStrictTriggered = false;
+        let storeCircuitBreaker = false;
+        if (isCustomer) {
+          db.prepare("UPDATE users SET dispute_count = dispute_count + 1 WHERE id = ?").run(auth.user.id);
+          const u = db.prepare("SELECT dispute_count FROM users WHERE id = ?").get(auth.user.id);
+          if (u && u.dispute_count >= 2) {
+            db.prepare("UPDATE users SET require_delivery_code = 1 WHERE id = ?").run(auth.user.id);
+            customerStrictTriggered = true;
+          }
+        }
+        if (category === "food_safety") {
+          db.prepare("UPDATE stores SET food_safety_flags = food_safety_flags + 1 WHERE id = ?").run(order.store_id);
+          const st = db.prepare("SELECT food_safety_flags FROM stores WHERE id = ?").get(order.store_id);
+          if (st && st.food_safety_flags >= 2) {
+            db.prepare("UPDATE stores SET is_open = 0 WHERE id = ?").run(order.store_id);
+            storeCircuitBreaker = true;
+          }
+        }
+        return sendJson(res, 200, {
+          customerStrictTriggered,
+          storeCircuitBreaker,
+          order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user),
+        });
       }
 
       if (action === "review" && method === "POST") {
@@ -1026,7 +1227,7 @@ function createApp(options = {}) {
           riderComment,
           Date.now()
         );
-        return sendJson(res, 201, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+        return sendJson(res, 201, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user) });
       }
     }
 
@@ -1201,19 +1402,39 @@ function createApp(options = {}) {
       return sendJson(res, 200, { rider: mapRider(db.prepare("SELECT * FROM riders WHERE user_id = ?").get(auth.user.id)) });
     }
 
+    if (pathname === "/api/rider/deposit" && method === "POST") {
+      const auth = requireAuth(req, res, ["rider"]);
+      if (!auth) return;
+      const r = db.prepare("SELECT * FROM riders WHERE user_id = ?").get(auth.user.id);
+      if (!r) return sendJson(res, 404, { error: "骑手档案不存在" });
+      const body = await readJsonBody(req);
+      const addRaw = String(body.amount || "0.05").trim();
+      let addWei;
+      try {
+        addWei = parseAmountWei(addRaw);
+        if (addWei <= 0n || addWei > parseAmountWei("10")) throw new Error();
+      } catch {
+        return sendJson(res, 400, { error: "充值金额须在 0 到 10 之间" });
+      }
+      const nextWei = parseAmountWei(r.deposit_balance || "0") + addWei;
+      db.prepare("UPDATE riders SET deposit_balance = ? WHERE user_id = ?").run(formatAmountWei(nextWei), auth.user.id);
+      return sendJson(res, 200, { rider: mapRider(db.prepare("SELECT * FROM riders WHERE user_id = ?").get(auth.user.id)) });
+    }
+
     if (pathname === "/api/rider/pool" && method === "GET") {
       const auth = requireAuth(req, res, ["rider"]);
       if (!auth) return;
       const rows = db
         .prepare("SELECT * FROM orders WHERE status = 'accepted' AND self_delivery = 0 ORDER BY accepted_at ASC, id ASC LIMIT 50")
         .all();
-      return sendJson(res, 200, { orders: rows.map(buildOrderDto) });
+      return sendJson(res, 200, { orders: rows.map((r) => buildOrderDto(r, auth.user)) });
     }
 
     // ---- Admin Console ----
     if (pathname === "/api/admin/overview" && method === "GET") {
       const auth = requireAuth(req, res, ["admin"]);
       if (!auth) return;
+      autoConfirmExpiredOrders();
       const userCount = db.prepare("SELECT COUNT(*) AS cnt FROM users").get().cnt;
       const storeRows = db.prepare("SELECT * FROM stores ORDER BY id DESC").all();
       const riderRows = db.prepare("SELECT * FROM riders ORDER BY id DESC").all();
@@ -1240,7 +1461,7 @@ function createApp(options = {}) {
           return sum;
         }),
         riders: riderRows.map(mapRider),
-        orders: orderRows.map(buildOrderDto),
+        orders: orderRows.map((r) => buildOrderDto(r, auth.user)),
       });
     }
 
@@ -1275,15 +1496,56 @@ function createApp(options = {}) {
       if (!order) return sendJson(res, 404, { error: "订单不存在" });
       if (order.status !== "disputed") return sendJson(res, 400, { error: "仅支持裁决争议中订单" });
       const body = await readJsonBody(req);
-      const resolution = body.resolution === "complete" ? "completed" : "cancelled";
+      let refundBps;
+      if (body.refundBps !== undefined && body.refundBps !== null && body.refundBps !== "") {
+        refundBps = Number(body.refundBps);
+        if (!Number.isInteger(refundBps) || refundBps < 0 || refundBps > 10000) {
+          return sendJson(res, 400, { error: "退款比例须为 0–10000 基点整数" });
+        }
+      } else {
+        refundBps = body.resolution === "complete" ? 0 : 10000;
+      }
+      const totalWei = parseAmountWei(order.total_amount || "0");
+      const refundWei = (totalWei * BigInt(refundBps)) / 10000n;
+      const refundAmount = formatAmountWei(refundWei);
+      const nextStatus = refundBps === 10000 ? "cancelled" : "completed";
       const note = String(body.note || "").trim().slice(0, 300);
-      db.prepare("UPDATE orders SET status = ?, resolution_note = ?, completed_at = ? WHERE id = ?").run(
-        resolution,
-        note || (resolution === "completed" ? "管理员裁决：完成结算" : "管理员裁决：退款取消"),
-        Date.now(),
-        orderId
-      );
-      return sendJson(res, 200, { order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)) });
+
+      let slashedAmount = "0";
+      db.exec("BEGIN");
+      try {
+        db.prepare(
+          "UPDATE orders SET status = ?, refund_bps = ?, refund_amount = ?, resolution_note = ?, completed_at = ? WHERE id = ?"
+        ).run(
+          nextStatus,
+          refundBps,
+          refundAmount,
+          note || `管理员裁决：退款 ${(refundBps / 100).toFixed(0)}%（${refundAmount} ${order.currency}）`,
+          Date.now(),
+          orderId
+        );
+        if (body.slashRiderDeposit && order.rider_user_id) {
+          const riderRow = db.prepare("SELECT * FROM riders WHERE user_id = ?").get(order.rider_user_id);
+          if (riderRow) {
+            const depWei = parseAmountWei(riderRow.deposit_balance || "0");
+            const penaltyWei = parseAmountWei(order.food_amount || "0");
+            const deductWei = depWei < penaltyWei ? depWei : penaltyWei;
+            slashedAmount = formatAmountWei(deductWei);
+            const remainWei = depWei - deductWei;
+            db.prepare(
+              "UPDATE riders SET deposit_balance = ?, violation_count = violation_count + 1, approved = CASE WHEN ? THEN 0 ELSE approved END WHERE user_id = ?"
+            ).run(formatAmountWei(remainWei), body.banRider ? 1 : 0, order.rider_user_id);
+          }
+        }
+        db.exec("COMMIT");
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+      return sendJson(res, 200, {
+        slashedAmount,
+        order: buildOrderDto(db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId), auth.user),
+      });
     }
 
     return sendJson(res, 404, { error: "接口不存在" });
@@ -1367,6 +1629,7 @@ function createApp(options = {}) {
   });
 
   server.closeDb = () => {
+    clearInterval(autoConfirmTimer);
     try {
       db.close();
     } catch {}

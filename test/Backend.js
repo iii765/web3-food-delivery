@@ -166,18 +166,40 @@ describe("v4 全栈后端 REST + SQLite", function () {
 
     const oid = orderRes.data.order.id;
 
-    // 商家接单
+    // 商家接单（生成 4 位取餐码）
     const acc = await req(`/api/orders/${oid}/accept`, { method: "POST", token: mToken });
     expect(acc.data.order.status).to.equal("accepted");
+    expect(acc.data.order.pickupCode).to.match(/^\d{4}$/);
 
-    // 骑手抢单大厅可见并抢单
+    // 骑手抢单大厅可见并抢单（骑手接口绝不能看到顾客收货码或商家取餐码）
     const pool = await req("/api/rider/pool", { token: rToken });
-    expect(pool.data.orders.some((o) => o.id === oid)).to.equal(true);
+    const pooled = pool.data.orders.find((o) => o.id === oid);
+    expect(pooled).to.be.an("object");
+    expect(pooled.deliveryCode).to.equal(undefined);
+    expect(pooled.pickupCode).to.equal(undefined);
     const clm = await req(`/api/orders/${oid}/claim`, { method: "POST", token: rToken });
     expect(clm.data.order.status).to.equal("delivering");
 
-    // 骑手送达
-    const deliv = await req(`/api/orders/${oid}/deliver`, { method: "POST", token: rToken });
+    // 骑手核对取餐码
+    const badPickup = await req(`/api/orders/${oid}/pickup`, { method: "POST", token: rToken, body: { pickupCode: "0000" } });
+    expect(badPickup.status).to.equal(400);
+    const okPickup = await req(`/api/orders/${oid}/pickup`, {
+      method: "POST",
+      token: rToken,
+      body: { pickupCode: acc.data.order.pickupCode },
+    });
+    expect(okPickup.status).to.equal(200);
+    expect(okPickup.data.order.pickedUpAt).to.be.a("number");
+
+    // 餐费 0.024 >= 0.02 属高价值订单：必须输入顾客 4 位收货码
+    const noCode = await req(`/api/orders/${oid}/deliver`, { method: "POST", token: rToken, body: {} });
+    expect(noCode.status).to.equal(400);
+    const deliv = await req(`/api/orders/${oid}/deliver`, {
+      method: "POST",
+      token: rToken,
+      body: { deliveryCode: orderRes.data.order.deliveryCode },
+    });
+    expect(deliv.status).to.equal(200);
     expect(deliv.data.order.status).to.equal("delivered");
 
     // 顾客确认收货
@@ -227,5 +249,142 @@ describe("v4 全栈后端 REST + SQLite", function () {
     });
     const listBack = await req("/api/stores");
     expect(listBack.data.stores.some((s) => s.id === targetStore.id)).to.equal(true);
+  });
+
+  it("v4.1 商家主动拒单秒退且连续拒单 3 次自动暂停营业", async () => {
+    const custToken = await login("user1");
+    const mToken = await login("sichuan");
+    const storeRes = await req("/api/stores/sichuan-bistro");
+    const dish = storeRes.data.dishes[0];
+    const addrs = await req("/api/addresses", { token: custToken });
+
+    let lastReject = null;
+    for (let i = 0; i < 3; i++) {
+      const o = await req("/api/orders", {
+        method: "POST",
+        token: custToken,
+        body: { storeId: "sichuan-bistro", items: [{ dishId: dish.id, qty: 1 }], addressId: addrs.data.addresses[0].id },
+      });
+      lastReject = await req(`/api/orders/${o.data.order.id}/reject`, {
+        method: "POST",
+        token: mToken,
+        body: { reason: "食材售罄" },
+      });
+      expect(lastReject.status).to.equal(200);
+      expect(lastReject.data.order.status).to.equal("cancelled");
+      expect(lastReject.data.order.rejectReason).to.equal("食材售罄");
+    }
+    expect(lastReject.data.autoPaused).to.equal(true);
+    const publicList = await req("/api/stores");
+    expect(publicList.data.stores.some((s) => s.slug === "sichuan-bistro")).to.equal(false);
+  });
+
+  it("v4.1 骑手动态保证金拦截高额订单，未取餐免责转单 vs 已取餐意外上报", async () => {
+    const custToken = await login("user1");
+    const mToken = await login("burger");
+    const rToken = await login("rider1");
+    const storeRes = await req("/api/stores/burger-lab");
+    const beef = storeRes.data.dishes.find((d) => d.name.includes("牛肉堡")); // 0.018
+    const addrs = await req("/api/addresses", { token: custToken });
+
+    // 4 份 = 0.072 > 默认保证金 0.05
+    const o = await req("/api/orders", {
+      method: "POST",
+      token: custToken,
+      body: { storeId: "burger-lab", items: [{ dishId: beef.id, qty: 4 }], addressId: addrs.data.addresses[0].id },
+    });
+    const oid = o.data.order.id;
+    const acc = await req(`/api/orders/${oid}/accept`, { method: "POST", token: mToken });
+
+    const blocked = await req(`/api/orders/${oid}/claim`, { method: "POST", token: rToken });
+    expect(blocked.status).to.equal(400);
+    expect(blocked.data.error).to.include("保证金不足");
+
+    // 充值后抢单成功
+    const topup = await req("/api/rider/deposit", { method: "POST", token: rToken, body: { amount: "0.05" } });
+    expect(topup.status).to.equal(200);
+    expect((await req(`/api/orders/${oid}/claim`, { method: "POST", token: rToken })).status).to.equal(200);
+
+    // 未取餐免责转单回到抢单池
+    const rel = await req(`/api/orders/${oid}/incident`, { method: "POST", token: rToken, body: { type: "车辆故障", note: "扎胎" } });
+    expect(rel.data.released).to.equal(true);
+    expect(rel.data.order.status).to.equal("accepted");
+
+    // 重抢 + 取餐 + 洒餐上报转入争议
+    await req(`/api/orders/${oid}/claim`, { method: "POST", token: rToken });
+    await req(`/api/orders/${oid}/pickup`, { method: "POST", token: rToken, body: { pickupCode: acc.data.order.pickupCode } });
+    const spill = await req(`/api/orders/${oid}/incident`, { method: "POST", token: rToken, body: { type: "洒餐", note: "雨天滑倒洒餐" } });
+    expect(spill.data.released).to.equal(false);
+    expect(spill.data.order.status).to.equal("disputed");
+    expect(spill.data.order.disputeCategory).to.equal("rider_incident");
+  });
+
+  it("v4.1 无接触送达需传照片，逾期自动确认；争议裁决按基点退款+扣押金+食安熔断+防白嫖强制收货码", async () => {
+    // 独立短超时实例测自动确认
+    const autoDir = fs.mkdtempSync(path.join(os.tmpdir(), "web3-food-auto-"));
+    const autoApp = createApp({
+      dbPath: path.join(autoDir, "app.sqlite"),
+      uploadsDir: path.join(autoDir, "uploads"),
+      frontendDir: path.resolve(__dirname, "..", "frontend"),
+      autoConfirmMs: 50,
+    });
+    await new Promise((resolve) => autoApp.server.listen(0, "127.0.0.1", resolve));
+    const aBase = `http://127.0.0.1:${autoApp.server.address().port}`;
+    const aReq = async (p, opts = {}) => {
+      const headers = {};
+      if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+      if (opts.token) headers["Authorization"] = `Bearer ${opts.token}`;
+      const r = await fetch(`${aBase}${p}`, { method: opts.method || "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+      return { status: r.status, data: await r.json() };
+    };
+    try {
+      const cTok = (await aReq("/api/auth/login", { method: "POST", body: { username: "user1", password: "123456" } })).data.token;
+      const mTok = (await aReq("/api/auth/login", { method: "POST", body: { username: "sichuan", password: "123456" } })).data.token;
+      const rTok = (await aReq("/api/auth/login", { method: "POST", body: { username: "rider1", password: "123456" } })).data.token;
+      const adTok = (await aReq("/api/auth/login", { method: "POST", body: { username: "admin", password: "123456" } })).data.token;
+
+      const s = (await aReq("/api/stores/sichuan-bistro")).data.dishes[0];
+      const addrId = (await aReq("/api/addresses", { token: cTok })).data.addresses[0].id;
+
+      // 普通小额单：无码无图被拒；传图后成功送达并在 50ms 后自动确认收货
+      const o1 = (await aReq("/api/orders", { method: "POST", token: cTok, body: { storeId: "sichuan-bistro", items: [{ dishId: s.id, qty: 1 }], addressId: addrId } })).data.order;
+      const acc1 = (await aReq(`/api/orders/${o1.id}/accept`, { method: "POST", token: mTok })).data.order;
+      await aReq(`/api/orders/${o1.id}/claim`, { method: "POST", token: rTok });
+      await aReq(`/api/orders/${o1.id}/pickup`, { method: "POST", token: rTok, body: { pickupCode: acc1.pickupCode } });
+      expect((await aReq(`/api/orders/${o1.id}/deliver`, { method: "POST", token: rTok, body: {} })).status).to.equal(400);
+      const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      const up = await aReq("/api/upload", { method: "POST", token: rTok, body: { dataUrl: tinyPng } });
+      expect((await aReq(`/api/orders/${o1.id}/deliver`, { method: "POST", token: rTok, body: { proofUrl: up.data.url } })).status).to.equal(200);
+      await new Promise((r) => setTimeout(r, 90));
+      const o1After = (await aReq(`/api/orders/${o1.id}`, { token: cTok })).data.order;
+      expect(o1After.status).to.equal("completed");
+
+      // 连续 2 次食安争议 -> 顾客强制口令签收 + 门店熔断打烊 + 管理员按 3000 bps 裁决并扣骑手押金
+      const d1 = await aReq(`/api/orders/${o1.id}/dispute`, {
+        method: "POST", token: cTok,
+        body: { category: "food_safety", reason: "发现异物", evidenceUrls: [up.data.url] },
+      });
+      expect(d1.data.order.status).to.equal("disputed");
+      const rule1 = await aReq(`/api/admin/orders/${o1.id}/resolve`, {
+        method: "POST", token: adTok,
+        body: { refundBps: 3000, slashRiderDeposit: true, note: "异物部分退款" },
+      });
+      expect(rule1.data.order.refundBps).to.equal(3000);
+      expect(Number(rule1.data.slashedAmount)).to.be.greaterThan(0);
+
+      const o2 = (await aReq("/api/orders", { method: "POST", token: cTok, body: { storeId: "sichuan-bistro", items: [{ dishId: s.id, qty: 1 }], addressId: addrId } })).data.order;
+      await aReq(`/api/orders/${o2.id}/accept`, { method: "POST", token: mTok });
+      const d2 = await aReq(`/api/orders/${o2.id}/dispute`, {
+        method: "POST", token: cTok,
+        body: { category: "food_safety", reason: "餐品变质" },
+      });
+      expect(d2.data.customerStrictTriggered).to.equal(true);
+      expect(d2.data.storeCircuitBreaker).to.equal(true);
+      expect((await aReq("/api/stores")).data.stores.some((st) => st.slug === "sichuan-bistro")).to.equal(false);
+    } finally {
+      await new Promise((resolve) => autoApp.server.close(resolve));
+      autoApp.server.closeDb();
+      fs.rmSync(autoDir, { recursive: true, force: true });
+    }
   });
 });

@@ -351,12 +351,51 @@ function seedIfEmpty(db) {
   }
 }
 
+function addColumnIfMissing(db, table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+function migrateSchema(db) {
+  // v4.1 风控与履约保障字段（幂等迁移，不破坏已有数据库）
+  const orderCols = [
+    ["pickup_code", "TEXT NOT NULL DEFAULT ''"],
+    ["delivery_code", "TEXT NOT NULL DEFAULT ''"],
+    ["picked_up_at", "INTEGER"],
+    ["reject_reason", "TEXT NOT NULL DEFAULT ''"],
+    ["delivery_proof_url", "TEXT NOT NULL DEFAULT ''"],
+    ["incident_type", "TEXT NOT NULL DEFAULT ''"],
+    ["incident_note", "TEXT NOT NULL DEFAULT ''"],
+    ["incident_photo_url", "TEXT NOT NULL DEFAULT ''"],
+    ["dispute_category", "TEXT NOT NULL DEFAULT ''"],
+    ["dispute_evidence_urls", "TEXT NOT NULL DEFAULT '[]'"],
+    ["refund_bps", "INTEGER NOT NULL DEFAULT 0"],
+    ["refund_amount", "TEXT NOT NULL DEFAULT '0'"],
+    ["auto_confirm_at", "INTEGER"],
+  ];
+  for (const [col, def] of orderCols) addColumnIfMissing(db, "orders", col, def);
+
+  addColumnIfMissing(db, "stores", "reject_count", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing(db, "stores", "consecutive_rejects", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing(db, "stores", "food_safety_flags", "INTEGER NOT NULL DEFAULT 0");
+
+  addColumnIfMissing(db, "riders", "deposit_balance", "TEXT NOT NULL DEFAULT '0.05'");
+  addColumnIfMissing(db, "riders", "incident_count", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing(db, "riders", "violation_count", "INTEGER NOT NULL DEFAULT 0");
+
+  addColumnIfMissing(db, "users", "dispute_count", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing(db, "users", "require_delivery_code", "INTEGER NOT NULL DEFAULT 0");
+}
+
 function createDb(dbPath = path.resolve(__dirname, "..", "data", "app.sqlite")) {
   if (dbPath !== ":memory:") {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   }
   const db = new DatabaseSync(dbPath);
   initSchema(db);
+  migrateSchema(db);
   seedIfEmpty(db);
   return db;
 }
