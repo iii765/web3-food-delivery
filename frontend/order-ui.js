@@ -14,7 +14,7 @@ const orderUI = (() => {
         if (id !== String(network.chainId)) location.search = "?chain=" + id;
       });
     }
-    for (const link of document.querySelectorAll(".bottom-nav a")) {
+    for (const link of document.querySelectorAll(".bottom-nav a, .top-nav a, a.brand-home")) {
       link.search = "?chain=" + network.chainId;
     }
   }

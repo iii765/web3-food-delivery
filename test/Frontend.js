@@ -201,10 +201,10 @@ describe("T0 前端", function () {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "web3-food-site-"));
     try {
       const files = buildSite(tmpDir);
-      expect(files).to.have.length(12);
+      expect(files).to.have.length(13);
       for (const required of [
         "index.html", "customer.html", "merchant.html", "rider.html", "admin.html",
-        "config.js", "order-ui.js", "stores.js", "privacy.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
+        "theme.css", "config.js", "order-ui.js", "stores.js", "privacy.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
       ]) {
         expect(files).to.include(required);
       }
@@ -244,5 +244,36 @@ describe("T0 前端", function () {
     const ui = loadUI(31337);
     expect(ui.ERC20_ABI).to.be.an("array").and.not.be.empty;
     expect(ui.formatAsset(100n, "0x0000000000000000000000000000000000000000")).to.include("ETH");
+  });
+
+  it("里程碑 E 统一设计系统、v3 门户文案与空态规范", () => {
+    const readFile = name => fs.readFileSync(require.resolve("../frontend/" + name), "utf8");
+    const themeCss = readFile("theme.css");
+    expect(themeCss).to.include("--role-accent");
+    expect(themeCss).to.include(".workspace-grid");
+    expect(themeCss).to.include(".top-nav");
+
+    const pages = ["index.html", "customer.html", "merchant.html", "rider.html", "admin.html"];
+    for (const name of pages) {
+      const html = readFile(name);
+      expect(html).to.include('href="./theme.css"');
+      expect(html).to.match(/<body class="role-[a-z]+"/);
+      for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(source);
+    }
+
+    const indexHtml = readFile("index.html");
+    for (const token of ["OrderContract v3", "MerchantRegistry", "ReputationRegistry", "DeliveryVault"]) {
+      expect(indexHtml).to.include(token);
+    }
+    expect(indexHtml).to.not.include("OrderContract v2");
+
+    for (const name of ["customer.html", "merchant.html", "rider.html", "admin.html"]) {
+      const html = readFile(name);
+      expect(html).to.not.include("background-image:linear-gradient");
+    }
+
+    expect(readFile("merchant.html")).to.not.include(">加载中...<");
+    expect(readFile("rider.html")).to.not.include(">加载中...<");
+    expect(readFile("admin.html")).to.include('class="status-dot connecting"');
   });
 });

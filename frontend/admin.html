@@ -3,295 +3,56 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>🔮 平台控制台 - Web3 外卖</title>
+<title>平台控制台 - Web3 外卖</title>
+<link rel="stylesheet" href="./theme.css">
 <script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./order-ui.js"></script>
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    background: #0a0a0a;
-    color: #e0e0e0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', sans-serif;
-    min-height: 100vh;
-    padding: 20px;
-    padding-bottom: 80px;
-  }
-
-  /* Network bar */
-  .network-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: #141414;
-    border: 1px solid #1e1e1e;
-    border-radius: 12px;
-    padding: 14px 20px;
-    margin-bottom: 24px;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .network-info { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .network-name { font-weight: 600; font-size: 15px; color: #9c27b0; }
-  .contract-addr { font-family: 'SF Mono', 'JetBrains Mono', monospace; font-size: 13px; color: #888; }
-  .block-number { font-family: 'SF Mono', 'JetBrains Mono', monospace; font-size: 14px; color: #bbb; }
-  .block-number span { color: #9c27b0; }
-  .status-dot {
-    display: inline-block; width: 10px; height: 10px; border-radius: 50%;
-    margin-right: 6px; vertical-align: middle;
-  }
-  .status-dot.online { background: #4caf50; box-shadow: 0 0 8px rgba(76,175,80,0.6); }
-  .status-dot.offline { background: #f44336; box-shadow: 0 0 8px rgba(244,67,54,0.6); }
-  .status-text { font-size: 13px; color: #888; }
-
-  .network-switch { display: flex; gap: 6px; }
-  .network-switch button {
-    background: #1e1e1e; color: #888; border: 1px solid #2a2a2a;
-    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
-    transition: all 0.2s;
-  }
-  .network-switch button:hover { background: #2a2a2a; color: #ccc; }
-  .network-switch button.active {
-    background: #9c27b0; color: #fff; border-color: #9c27b0;
-  }
-
-  /* Header */
-  .header {
-    display: flex; align-items: center; justify-content: space-between;
-    margin-bottom: 24px; flex-wrap: wrap; gap: 12px;
-  }
-  .header h1 { font-size: 26px; font-weight: 700; color: #9c27b0; letter-spacing: 1px; }
-  .header-right { display: flex; align-items: center; gap: 14px; }
-  .last-update { font-size: 13px; color: #666; font-family: 'SF Mono', monospace; }
-  .refresh-btn {
-    background: #9c27b0; color: #fff; border: none; padding: 8px 18px;
-    border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600;
-    transition: all 0.2s;
-  }
-  .refresh-btn:hover { background: #7b1fa2; transform: scale(1.03); }
-  .refresh-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
-
-  /* Error banner */
-  .error-banner {
-    background: #2d0a0a; border: 1px solid #5c1a1a; border-radius: 10px;
-    padding: 16px 20px; margin-bottom: 20px; color: #ef9a9a; font-size: 14px;
-    display: none;
-  }
-  .error-banner.visible { display: block; }
-  .error-banner code {
-    background: #1e0a0a; padding: 2px 8px; border-radius: 4px; font-family: 'SF Mono', monospace;
-  }
-
-  /* Dashboard cards */
-  .dashboard-grid {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px;
-  }
-  @media (max-width: 900px) { .dashboard-grid { grid-template-columns: repeat(2, 1fr); } }
-  @media (max-width: 500px) { .dashboard-grid { grid-template-columns: 1fr; } }
-  .dash-card {
-    background: #141414; border: 1px solid #1e1e1e; border-radius: 12px;
-    padding: 20px; position: relative; overflow: hidden;
-    box-shadow: 0 0 20px rgba(156,39,176,0.05);
-    transition: box-shadow 0.3s;
-  }
-  .dash-card:hover { box-shadow: 0 0 30px rgba(156,39,176,0.12); }
-  .dash-card .label { font-size: 13px; color: #666; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-  .dash-card .value {
-    font-family: 'SF Mono', 'JetBrains Mono', monospace;
-    font-size: 32px; font-weight: 700; color: #fff; line-height: 1.2;
-  }
-  .dash-card .value.small { font-size: 26px; }
-
-  /* Fee split */
-  .fee-section { margin-bottom: 24px; }
-  .fee-section h2 { font-size: 16px; color: #888; margin-bottom: 14px; }
-  .fee-bars { display: flex; gap: 12px; align-items: flex-end; }
-  .fee-bar-group { flex: 1; }
-  .fee-bar-group .fee-label { font-size: 12px; color: #888; margin-bottom: 6px; text-align: center; }
-  .fee-bar-group .fee-pct { font-size: 18px; font-weight: 700; text-align: center; margin-bottom: 4px; font-family: 'SF Mono', monospace; }
-  .fee-bar-track {
-    height: 24px; background: #1e1e1e; border-radius: 6px; overflow: hidden; position: relative;
-  }
-  .fee-bar-fill {
-    height: 100%; border-radius: 6px; transition: width 0.6s ease; min-width: 4px;
-  }
-  .fee-bar-fill.merchant { background: linear-gradient(90deg, #7c4dff, #9c27b0); }
-  .fee-bar-fill.rider { background: linear-gradient(90deg, #448aff, #536dfe); }
-  .fee-bar-fill.protocol { background: linear-gradient(90deg, #ff6d00, #ff9100); }
-
-  /* Status distribution */
-  .status-section { margin-bottom: 24px; }
-  .status-section h2 { font-size: 16px; color: #888; margin-bottom: 14px; }
-  .status-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-  @media (max-width: 700px) { .status-grid { grid-template-columns: repeat(2, 1fr); } }
-  .status-item { background: #141414; border: 1px solid #1e1e1e; border-radius: 8px; padding: 12px; }
-  .status-item .s-label { font-size: 12px; color: #666; margin-bottom: 4px; }
-  .status-item .s-count { font-size: 20px; font-weight: 700; font-family: 'SF Mono', monospace; }
-  .status-item .s-bar {
-    height: 6px; background: #1e1e1e; border-radius: 3px; margin-top: 8px; overflow: hidden;
-  }
-  .status-item .s-bar-fill { height: 100%; border-radius: 3px; transition: width 0.5s; min-width: 2px; }
-
-  .color-pending { color: #ffc107; }
-  .color-accepted { color: #2196f3; }
-  .color-delivering { color: #ff9800; }
-  .color-delivered { color: #9c27b0; }
-  .color-completed { color: #4caf50; }
-  .color-cancelled { color: #9e9e9e; }
-  .color-disputed { color: #f44336; }
-
-  .bg-pending { background: #ffc107; }
-  .bg-accepted { background: #2196f3; }
-  .bg-delivering { background: #ff9800; }
-  .bg-delivered { background: #9c27b0; }
-  .bg-completed { background: #4caf50; }
-  .bg-cancelled { background: #9e9e9e; }
-  .bg-disputed { background: #f44336; }
-
-  /* Order table */
-  .orders-section { margin-bottom: 24px; }
-  .orders-section h2 { font-size: 16px; color: #888; margin-bottom: 14px; }
-  .table-wrap { overflow-x: auto; }
-  table {
-    width: 100%; border-collapse: collapse; background: #141414;
-    border: 1px solid #1e1e1e; border-radius: 10px; overflow: hidden;
-  }
-  th, td { padding: 10px 14px; text-align: left; font-size: 13px; white-space: nowrap; }
-  th { background: #1a1a1a; color: #888; font-weight: 600; border-bottom: 1px solid #1e1e1e; }
-  td { border-bottom: 1px solid #1a1a1a; font-family: 'SF Mono', 'JetBrains Mono', monospace; }
-  tr:last-child td { border-bottom: none; }
-  tr:hover td { background: #1a1a1a; }
-  .status-badge {
-    display: inline-block; padding: 3px 10px; border-radius: 12px;
-    font-size: 12px; font-weight: 600;
-  }
-  .status-badge.pending { background: #ffc10722; color: #ffc107; }
-  .status-badge.accepted { background: #2196f322; color: #2196f3; }
-  .status-badge.delivering { background: #ff980022; color: #ff9800; }
-  .status-badge.delivered { background: #9c27b022; color: #9c27b0; }
-  .status-badge.completed { background: #4caf5022; color: #4caf50; }
-  .status-badge.cancelled { background: #9e9e9e22; color: #9e9e9e; }
-  .status-badge.disputed { background: #f4433622; color: #f44336; }
-
-  .no-orders { text-align: center; padding: 40px 20px; color: #666; font-size: 14px; }
-
-  /* Owner panel & pager */
-  .owner-section {
-    background: #141414; border: 1px solid #1e1e1e; border-radius: 12px;
-    padding: 18px 20px; margin-bottom: 24px;
-  }
-  .owner-header {
-    display: flex; align-items: center; justify-content: space-between;
-    flex-wrap: wrap; gap: 12px; margin-bottom: 14px;
-  }
-  .owner-header h2 { font-size: 16px; color: #888; margin: 0; }
-  .owner-status { font-size: 13px; color: #888; font-family: 'SF Mono', monospace; }
-  .owner-meta {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px;
-  }
-  @media (max-width: 900px) { .owner-meta { grid-template-columns: repeat(2, 1fr); } }
-  @media (max-width: 500px) { .owner-meta { grid-template-columns: 1fr; } }
-  .owner-stat {
-    background: #1a1a1a; border: 1px solid #222; border-radius: 8px; padding: 10px 12px;
-  }
-  .owner-stat .k { font-size: 12px; color: #666; margin-bottom: 4px; }
-  .owner-stat .v { font-size: 14px; font-weight: 600; color: #e0e0e0; font-family: 'SF Mono', monospace; word-break: break-all; }
-  .owner-forms {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
-  }
-  @media (max-width: 900px) { .owner-forms { grid-template-columns: 1fr; } }
-  .owner-form {
-    background: #1a1a1a; border: 1px solid #222; border-radius: 10px; padding: 12px;
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .owner-form label { font-size: 12px; color: #888; }
-  .owner-form input {
-    background: #111; border: 1px solid #2c2c2c; border-radius: 6px;
-    color: #e0e0e0; padding: 8px 10px; font-size: 13px; font-family: 'SF Mono', monospace;
-  }
-  .owner-form .hint { font-size: 11px; color: #666; min-height: 16px; }
-  .pager-bar {
-    display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
-    font-size: 13px; color: #888;
-  }
-  .pager-bar button {
-    background: #1e1e1e; color: #ccc; border: 1px solid #2e2e2e;
-    padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px;
-  }
-  .pager-bar button:hover:not(:disabled) { background: #2a2a2a; color: #fff; }
-  .pager-bar button:disabled { opacity: 0.4; cursor: not-allowed; }
-
-  /* Event stream */
-  .events-section { margin-bottom: 24px; }
-  .events-section h2 { font-size: 16px; color: #888; margin-bottom: 14px; }
-  .event-list { background: #141414; border: 1px solid #1e1e1e; border-radius: 10px; padding: 0; max-height: 400px; overflow-y: auto; }
-  .event-item {
-    padding: 10px 16px; border-bottom: 1px solid #1a1a1a;
-    font-size: 13px; display: flex; align-items: center; gap: 12px;
-    font-family: 'SF Mono', 'JetBrains Mono', monospace;
-    animation: slideIn 0.3s ease;
-  }
-  .event-item:last-child { border-bottom: none; }
-  .event-time { color: #666; font-size: 12px; white-space: nowrap; }
-  .event-type { font-weight: 600; min-width: 100px; }
-  .event-data { color: #bbb; flex: 1; }
-  @keyframes slideIn {
-    from { opacity: 0; transform: translateY(-8px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  /* Bottom nav */
-  .bottom-nav {
-    position: fixed; bottom: 0; left: 0; right: 0;
-    background: #141414; border-top: 1px solid #1e1e1e;
-    display: flex; justify-content: center; gap: 4px;
-    padding: 10px 16px; z-index: 100;
-  }
-  .bottom-nav a {
-    text-decoration: none; color: #666; padding: 8px 18px;
-    border-radius: 10px; font-size: 13px; font-weight: 500;
-    transition: all 0.2s; white-space: nowrap;
-  }
-  .bottom-nav a:hover { background: #1e1e1e; color: #ccc; }
-  .bottom-nav a.active { background: rgba(156,39,176,0.15); color: #9c27b0; font-weight: 600; }
-
-  /* Scrollbar */
-  ::-webkit-scrollbar { width: 6px; }
-  ::-webkit-scrollbar-track { background: #141414; }
-  ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
-  ::-webkit-scrollbar-thumb:hover { background: #444; }
-</style>
 </head>
-<body>
+<body class="role-admin">
 
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-group">
+      <a class="brand-home" href="index.html">← 门户</a>
+      <div class="role-badge admin">
+        <span class="role-dot"></span>
+        <span>平台控制台</span>
+      </div>
+    </div>
+    <nav class="top-nav" aria-label="端切换">
+      <a href="customer.html">👤 用户端</a>
+      <a href="merchant.html">🏪 商家端</a>
+      <a href="rider.html">🛵 骑手端</a>
+      <a class="active" href="admin.html">🛠️ 平台端</a>
+    </nav>
+    <div class="wallet-section">
+      <span class="last-update" id="lastUpdate">最后更新: --:--:--</span>
+      <button class="refresh-btn" id="refreshBtn" onclick="refreshAll()">🔄 立即刷新</button>
+    </div>
+  </div>
+</header>
+
+<div class="page-shell">
 <!-- Network Bar -->
 <div class="network-bar">
   <div class="network-info">
-    <span class="status-dot online" id="statusDot"></span>
-    <span class="network-name" id="networkName">Localhost</span>
-    <span class="contract-addr" id="contractAddr">0x0165...2Eb8F</span>
-    <span class="block-number">⛓️ <span id="blockNumber">0</span></span>
-    <span class="status-text" id="statusText">已连接</span>
+    <span class="status-dot connecting" id="statusDot"></span>
+    <span class="network-name" id="networkName">Loading…</span>
+    <span class="contract-addr" id="contractAddr">--</span>
+    <span class="block-number">⛓️ <span id="blockNumber">--</span></span>
+    <span class="status-text" id="statusText">连接中…</span>
   </div>
   <div class="network-switch">
-    <button class="active" data-chainid="31337">🏠 Hardhat</button>
-    <button data-chainid="10143">🌕 Monad</button>
-  </div>
-</div>
-
-<!-- Header -->
-<div class="header">
-  <h1>🔮 平台控制台</h1>
-  <div class="header-right">
-    <span class="last-update" id="lastUpdate">最后更新: --:--:--</span>
-    <button class="refresh-btn" id="refreshBtn" onclick="refreshAll()">🔄 立即刷新</button>
+    <button class="active" data-chainid="31337">Hardhat Local</button>
+    <button data-chainid="10143">Monad Testnet</button>
   </div>
 </div>
 
 <!-- Error Banner -->
 <div class="error-banner" id="errorBanner">
-  ⚠ <span id="errorMsg">节点未启动，请先运行 <code>npx hardhat node</code></span>
+  ⚠ <span id="errorMsg">节点未连接，请检查网络或本地 RPC 节点状态</span>
 </div>
 
 <!-- Dashboard Cards -->
@@ -305,18 +66,18 @@
     <div class="value" id="protocolFees">--</div>
   </div>
   <div class="dash-card">
-    <div class="label">✅ 完成率 <span id="statsSampleNote" style="font-size:11px;color:#666"></span></div>
+    <div class="label">✅ 完成率 <span id="statsSampleNote" style="font-size:11px;color:var(--muted)"></span></div>
     <div class="value" id="completionRate">--</div>
   </div>
   <div class="dash-card">
-    <div class="label">💵 总交易量 <span id="volumeSampleNote" style="font-size:11px;color:#666"></span></div>
+    <div class="label">💵 总交易量 <span id="volumeSampleNote" style="font-size:11px;color:var(--muted)"></span></div>
     <div class="value" id="totalVolume">--</div>
   </div>
 </div>
 
 <!-- Fee Split -->
 <div class="fee-section">
-  <h2>📊 分账模型 (商家得餐费90% · 骑手得配送费90% · 协议得各10%)</h2>
+  <h2>📊 分账模型（商家得餐费 90% · 骑手得配送费 90% · 协议得各 10%）</h2>
   <div class="fee-bars" id="feeBars">
     <div class="fee-bar-group">
       <div class="fee-pct merchant-color" id="merchantPct">0%</div>
@@ -324,13 +85,13 @@
       <div class="fee-bar-track"><div class="fee-bar-fill merchant" id="merchantBar" style="width:0%"></div></div>
     </div>
     <div class="fee-bar-group">
-      <div class="fee-pct" id="riderPct" style="color:#536dfe">0%</div>
+      <div class="fee-pct" id="riderPct" style="color:#38bdf8">0%</div>
       <div class="fee-label">🛵 骑手 (配送费)</div>
       <div class="fee-bar-track"><div class="fee-bar-fill rider" id="riderBar" style="width:0%"></div></div>
     </div>
     <div class="fee-bar-group">
-      <div class="fee-pct" id="protocolPct" style="color:#ff9100">0%</div>
-      <div class="fee-label">🔮 协议 (各10%)</div>
+      <div class="fee-pct" id="protocolPct" style="color:#a78bfa">0%</div>
+      <div class="fee-label">🛠️ 协议 (各10%)</div>
       <div class="fee-bar-track"><div class="fee-bar-fill protocol" id="protocolBar" style="width:0%"></div></div>
     </div>
   </div>
@@ -338,7 +99,7 @@
 
 <!-- Status Distribution -->
 <div class="status-section">
-  <h2>📈 订单状态分布 <span id="statusSampleNote" style="font-size:12px;color:#666"></span></h2>
+  <h2>📈 订单状态分布 <span id="statusSampleNote" style="font-size:12px;color:var(--muted)"></span></h2>
   <div class="status-grid" id="statusGrid"></div>
 </div>
 
@@ -349,7 +110,7 @@
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <span class="owner-status" id="ownerWalletStatus">未连接管理员钱包</span>
       <button type="button" class="refresh-btn" id="connectOwnerBtn">连接管理员钱包</button>
-      <button type="button" class="refresh-btn" id="switchOwnerBtn" style="background:#333">切换账户</button>
+      <button type="button" class="btn btn-sm btn-ghost" id="switchOwnerBtn">切换账户</button>
     </div>
   </div>
   <div class="owner-meta">
@@ -380,7 +141,7 @@
     <form class="owner-form" id="tokenAllowlistForm">
       <label for="allowTokenAddr">ERC-20 白名单管理</label>
       <input id="allowTokenAddr" type="text" placeholder="代币合约地址 0x..." required>
-      <select id="allowTokenState" style="background:#111;border:1px solid #2c2c2c;border-radius:6px;color:#e0e0e0;padding:8px 10px;font-size:13px">
+      <select id="allowTokenState">
         <option value="true">允许支付</option>
         <option value="false">移除白名单</option>
       </select>
@@ -395,15 +156,17 @@
   </div>
 </div>
 
-<dialog id="ruling" style="max-width:min(90vw,520px);background:#20232e;color:white;border:1px solid #626678;border-radius:12px;padding:24px">
+<dialog id="ruling">
   <h2 id="rulingTitle"></h2>
-  <p id="rulingDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6"></p>
+  <p id="rulingDetails"></p>
   <form id="rulingForm">
     <label>顾客退款比例（基点，10000 为全退）<br>
-      <input id="refundBps" type="number" min="0" max="10000" step="1" required placeholder="例如 3000 表示 30%" style="padding:9px;width:100%;margin:12px 0">
+      <input id="refundBps" type="number" min="0" max="10000" step="1" required placeholder="例如 3000 表示 30%">
     </label>
-    <button type="submit" class="refresh-btn">连接管理员钱包并裁决</button>
-    <button type="button" class="refresh-btn" onclick="this.closest('dialog').close()">关闭</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="submit" class="refresh-btn">连接管理员钱包并裁决</button>
+      <button type="button" class="btn btn-sm btn-ghost" onclick="this.closest('dialog').close()">关闭</button>
+    </div>
   </form>
 </dialog>
 
@@ -439,16 +202,17 @@
 <div class="events-section">
   <h2>⚡ 实时事件流</h2>
   <div class="event-list" id="eventList">
-    <div class="event-item" style="color:#666;justify-content:center;font-family:inherit">等待事件...</div>
+    <div class="event-item" style="color:var(--muted);justify-content:center;font-family:inherit">等待事件...</div>
   </div>
 </div>
+</div>
 
-<!-- Bottom Nav -->
+<!-- Bottom Nav (Mobile) -->
 <div class="bottom-nav">
-  <a href="customer.html">👤 用户端</a>
-  <a href="merchant.html">🏪 商家端</a>
-  <a href="rider.html">🛵 骑手端</a>
-  <a href="admin.html" class="active">🔮 平台端</a>
+  <a class="nav-link" href="customer.html"><span class="nav-icon">👤</span>用户端</a>
+  <a class="nav-link" href="merchant.html"><span class="nav-icon">🏪</span>商家端</a>
+  <a class="nav-link" href="rider.html"><span class="nav-icon">🛵</span>骑手端</a>
+  <a class="nav-link active" href="admin.html"><span class="nav-icon">🛠️</span>平台端</a>
 </div>
 
 <script>

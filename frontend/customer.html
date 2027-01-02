@@ -2,378 +2,163 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>用户端 - Web3 外卖</title>
+  <link rel="stylesheet" href="./theme.css">
   <script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
   <script src="./stores.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./order-ui.js"></script>
   <script src="./privacy.js"></script>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #0f0f0f;
-      color: #e0e0e0;
-      min-height: 100vh;
-    }
-    .container { max-width: 480px; margin: 0 auto; padding: 16px 16px 80px; }
-
-    /* Header */
-    .header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 16px 0; position: sticky; top: 0; background: #0f0f0f; z-index: 10;
-    }
-    .role-badge {
-      display: flex; align-items: center; gap: 8px;
-      font-size: 20px; font-weight: 700;
-    }
-    .role-dot {
-      width: 12px; height: 12px; border-radius: 50%;
-      background: #4CAF50; flex-shrink: 0;
-    }
-    .role-badge.customer .role-dot { background: #4CAF50; }
-    .wallet-section { display: flex; align-items: center; gap: 8px; }
-    .wallet-btn {
-      background: #2a2a2a; color: #e0e0e0; border: 1px solid #333;
-      padding: 6px 14px; border-radius: 20px; font-size: 13px; cursor: pointer;
-      transition: .2s; white-space: nowrap;
-    }
-    .wallet-btn:hover { background: #333; }
-    .wallet-addr {
-      font-size: 12px; color: #888; background: #1a1a1a;
-      padding: 4px 10px; border-radius: 12px; font-family: monospace;
-    }
-
-    /* Network Toggle */
-    .network-toggle {
-      display: flex; gap: 0; margin: 8px 0 16px; background: #1a1a1a;
-      border-radius: 10px; overflow: hidden; border: 1px solid #2a2a2a;
-    }
-    .network-btn {
-      flex: 1; padding: 8px 0; text-align: center; font-size: 13px;
-      cursor: pointer; transition: .2s; border: none; background: transparent; color: #666;
-    }
-    .network-btn.active {
-      background: #4CAF50; color: #fff; font-weight: 600;
-    }
-    .network-btn:not(.active):hover { color: #aaa; }
-
-    /* Card */
-    .card {
-      background: #1a1a1a; border: 1px solid #2a2a2a;
-      border-radius: 14px; padding: 16px; margin-bottom: 14px;
-    }
-    .card-title {
-      font-size: 15px; font-weight: 600; margin-bottom: 12px;
-      display: flex; align-items: center; gap: 6px;
-    }
-    .card-title::before { content: ''; display: inline-block; width: 4px; height: 14px; border-radius: 2px; background: #4CAF50; }
-
-    /* Form */
-    .form-group { margin-bottom: 12px; }
-    .form-label { display: block; font-size: 13px; color: #999; margin-bottom: 4px; }
-    .form-input {
-      width: 100%; padding: 10px 12px; background: #242424; border: 1px solid #333;
-      border-radius: 8px; color: #e0e0e0; font-size: 14px; outline: none; transition: .2s;
-    }
-    .form-input:focus { border-color: #4CAF50; }
-    .form-input::placeholder { color: #555; }
-    textarea.form-input { resize: vertical; min-height: 60px; font-family: inherit; }
-
-    .btn {
-      padding: 10px 20px; border: none; border-radius: 10px;
-      font-size: 14px; font-weight: 600; cursor: pointer; transition: .2s;
-    }
-    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn-primary { background: #4CAF50; color: #fff; width: 100%; }
-    .btn-primary:hover:not(:disabled) { background: #43a047; }
-    .btn-sm {
-      padding: 6px 14px; font-size: 12px; border-radius: 8px;
-    }
-    .btn-success { background: #4CAF50; color: #fff; }
-    .btn-success:hover:not(:disabled) { background: #43a047; }
-    .btn-danger { background: #e53935; color: #fff; }
-    .btn-danger:hover:not(:disabled) { background: #c62828; }
-    .btn-outline {
-      background: transparent; border: 1px solid #4CAF50; color: #4CAF50;
-    }
-    .btn-outline:hover:not(:disabled) { background: rgba(76,175,80,0.1); }
-
-    .order-amount {
-      font-size: 24px; font-weight: 700; color: #4CAF50; margin: 8px 0;
-    }
-    .amount-unit { font-size: 14px; color: #888; }
-
-    /* Status Progress Bar */
-    .status-track {
-      display: flex; align-items: center; justify-content: space-between;
-      margin: 16px 0; padding: 0 4px;
-    }
-    .status-step {
-      display: flex; flex-direction: column; align-items: center; gap: 4px;
-      flex: 1; position: relative;
-    }
-    .status-circle {
-      width: 22px; height: 22px; border-radius: 50%;
-      background: #2a2a2a; border: 2px solid #333;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 10px; color: #666; transition: .3s; z-index: 1;
-    }
-    .status-circle.active {
-      background: #4CAF50; border-color: #4CAF50; color: #fff;
-    }
-    .status-circle.done {
-      background: #4CAF50; border-color: #4CAF50; color: #fff;
-    }
-    .status-label {
-      font-size: 10px; color: #555; text-align: center; white-space: nowrap;
-    }
-    .status-label.active { color: #4CAF50; font-weight: 500; }
-    .status-line {
-      position: absolute; top: 11px; left: calc(50% + 12px);
-      right: calc(-50% + 12px); height: 2px; background: #2a2a2a;
-    }
-    .status-line.done { background: #4CAF50; }
-
-    /* Order Status Badge */
-    .status-badge {
-      display: inline-block; padding: 3px 10px; border-radius: 12px;
-      font-size: 11px; font-weight: 600;
-    }
-    .status-Pending { background: #f9a825; color: #1a1a1a; }
-    .status-Accepted { background: #42a5f5; color: #fff; }
-    .status-Delivering { background: #7e57c2; color: #fff; }
-    .status-Delivered { background: #26a69a; color: #fff; }
-    .status-Completed { background: #4CAF50; color: #fff; }
-    .status-Cancelled { background: #e53935; color: #fff; }
-    .status-Disputed { background: #ff7043; color: #fff; }
-
-    /* Order Actions */
-    .order-actions {
-      display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;
-    }
-
-    /* Split display */
-    .split-display {
-      margin-top: 12px; padding: 12px; background: #242424; border-radius: 10px;
-    }
-    .split-title { font-size: 12px; color: #888; margin-bottom: 8px; }
-    .split-row {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 4px 0; font-size: 13px;
-    }
-    .split-row .value { font-weight: 600; }
-    .split-row.merchant .value { color: #FF9800; }
-    .split-row.rider .value { color: #2196F3; }
-    .split-row.protocol .value { color: #9e9e9e; }
-    .split-row.total .value { color: #4CAF50; }
-
-    /* Orders List */
-    .history-order {
-      padding: 12px 0; border-bottom: 1px solid #2a2a2a; font-size: 13px;
-    }
-    .history-order:last-child { border-bottom: none; }
-    .history-order-header {
-      display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;
-    }
-    .history-order-id { color: #888; font-family: monospace; font-size: 11px; }
-    .history-order-meta { color: #666; font-size: 12px; }
-    .history-order-amount { font-weight: 600; }
-
-    .empty-state {
-      text-align: center; padding: 24px 0; color: #555; font-size: 14px;
-    }
-
-    /* Navigation */
-    .bottom-nav {
-      position: fixed; bottom: 0; left: 0; right: 0;
-      background: #1a1a1a; border-top: 1px solid #2a2a2a;
-      display: flex; justify-content: space-around; padding: 8px 0;
-      max-width: 480px; margin: 0 auto; z-index: 20;
-    }
-    .nav-link {
-      display: flex; flex-direction: column; align-items: center; gap: 2px;
-      text-decoration: none; font-size: 11px; color: #555; padding: 4px 12px;
-      border-radius: 8px; transition: .2s;
-    }
-    .nav-link:hover { color: #ccc; }
-    .nav-link.active { color: #4CAF50; background: rgba(76,175,80,0.1); }
-    .nav-icon { font-size: 18px; }
-    .nav-link.customer-link { color: #4CAF50; }
-    .nav-link.merchant-link { color: #FF9800; }
-    .nav-link.rider-link { color: #2196F3; }
-
-    .loading-spinner {
-      display: inline-block; width: 14px; height: 14px;
-      border: 2px solid #333; border-top-color: #4CAF50;
-      border-radius: 50%; animation: spin .6s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    .hidden { display: none; }
-    .mt-8 { margin-top: 8px; }
-    .mt-12 { margin-top: 12px; }
-    .mb-8 { margin-bottom: 8px; }
-    .gap-8 { gap: 8px; }
-
-    /* Storefront mode */
-    .mode-tabs {
-      display: flex; gap: 6px; margin-bottom: 14px;
-      background: #121212; padding: 4px; border-radius: 10px; border: 1px solid #262626;
-    }
-    .mode-tab {
-      flex: 1; padding: 8px 10px; border: none; border-radius: 7px;
-      background: transparent; color: #888; font-size: 13px; font-weight: 600;
-      cursor: pointer; transition: .18s;
-    }
-    .mode-tab.active { background: #4CAF50; color: #fff; }
-    .store-strip {
-      display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px;
-    }
-    .store-card {
-      flex: 1 0 132px; background: #222; border: 1px solid #303030;
-      border-radius: 10px; padding: 10px; cursor: pointer; text-align: left; color: #e0e0e0;
-      transition: .16s;
-    }
-    .store-card.active {
-      border-color: #4CAF50; background: rgba(76, 175, 80, 0.12);
-    }
-    .store-card .s-name { font-size: 13px; font-weight: 600; margin-top: 4px; }
-    .store-card .s-tag { font-size: 11px; color: #888; margin-top: 2px; }
-    .store-card .s-fee { font-size: 11px; color: #81c784; margin-top: 4px; }
-    .menu-list {
-      border: 1px solid #262626; border-radius: 10px; overflow: hidden; margin-bottom: 12px;
-    }
-    .menu-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 10px 12px; border-bottom: 1px solid #262626; background: #1e1e1e;
-    }
-    .menu-row:last-child { border-bottom: none; }
-    .menu-info .m-name { font-size: 13.5px; font-weight: 600; }
-    .menu-info .m-desc { font-size: 11.5px; color: #888; margin-top: 2px; }
-    .menu-info .m-price { font-size: 12px; color: #81c784; font-weight: 600; margin-top: 3px; }
-    .qty-ctrl { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .qty-btn {
-      width: 26px; height: 26px; border-radius: 6px; border: 1px solid #3a3a3a;
-      background: #2a2a2a; color: #fff; font-size: 15px; line-height: 1; cursor: pointer;
-    }
-    .qty-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-    .qty-num { min-width: 18px; text-align: center; font-size: 13px; font-weight: 600; }
-    .cart-summary {
-      background: #222; border: 1px solid #303030; border-radius: 10px;
-      padding: 10px 12px; margin-bottom: 12px; font-size: 12.5px;
-    }
-    .cart-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; }
-    .cart-total { font-size: 14px; font-weight: 700; color: #4CAF50; border-top: 1px solid #333; padding-top: 6px; margin-top: 4px; }
-    .cart-clear { background: none; border: none; color: #ef5350; font-size: 12px; cursor: pointer; }
-  </style>
 </head>
-<body>
-  <div class="container">
-    <!-- Header -->
-    <div class="header">
-      <div class="role-badge customer">
-        <span class="role-dot"></span>
-        <span>用户端</span>
+<body class="role-customer">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <a class="brand-home" href="index.html">← 门户</a>
+        <div class="role-badge customer">
+          <span class="role-dot"></span>
+          <span>用户端</span>
+        </div>
       </div>
+      <nav class="top-nav" aria-label="端切换">
+        <a class="active" href="customer.html">👤 用户端</a>
+        <a href="merchant.html">🏪 商家端</a>
+        <a href="rider.html">🛵 骑手端</a>
+        <a href="admin.html">🛠️ 平台端</a>
+      </nav>
       <div class="wallet-section">
         <span class="wallet-addr hidden" id="walletAddr"></span>
         <button class="wallet-btn" id="connectBtn">连接钱包</button>
         <button class="wallet-btn" id="switchAccountBtn" title="在 MetaMask 中重新勾选或切换账户">切换账户</button>
       </div>
     </div>
+  </header>
 
-    <!-- Network Toggle -->
-    <div class="network-toggle">
-      <button class="network-btn active" data-chainid="31337">本地链</button>
-      <button class="network-btn" data-chainid="10143">Monad Testnet</button>
+  <div class="container">
+    <div class="network-row">
+      <div class="network-toggle">
+        <button class="network-btn active" data-chainid="31337">Hardhat Local</button>
+        <button class="network-btn" data-chainid="10143">Monad Testnet</button>
+      </div>
+      <div class="network-context">OrderContract v3 · 结算币种 <span data-currency></span></div>
     </div>
 
-    <!-- Pending Withdrawal Banner -->
-    <div class="card hidden" id="withdrawalBanner"></div>
+    <div class="workspace-grid">
+      <div class="workspace-col">
+        <!-- Create Order -->
+        <div class="card">
+          <div class="card-title">创建新订单</div>
+          <div class="mode-tabs" role="tablist">
+            <button type="button" class="mode-tab active" id="modeStorefront">🏪 选店点餐</button>
+            <button type="button" class="mode-tab" id="modeCustom">⚙️ 自定义下单</button>
+          </div>
 
-    <!-- Privacy Key Banner -->
-    <div class="card hidden" id="privacyKeyCard">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px">
-        <span id="privacyKeyStatus">🔒 隐私密钥未检查</span>
-        <button type="button" class="btn btn-sm btn-outline" id="registerPrivacyKeyBtn">生成并注册隐私公钥</button>
-      </div>
-    </div>
+          <div id="storefrontPane">
+            <div class="store-strip" id="storeStrip"></div>
+            <div class="menu-list" id="menuList"></div>
+            <div class="form-group">
+              <label class="form-label">口味备注（可选，公开上链请勿填写地址或电话）</label>
+              <input class="form-input" id="cartNoteInput" placeholder="例：少辣、不要香菜" />
+            </div>
+            <div class="cart-summary" id="cartSummary"></div>
+          </div>
 
-    <!-- Create Order -->
-    <div class="card">
-      <div class="card-title" style="background-image:linear-gradient(90deg,#4CAF50,#4CAF50);">创建新订单</div>
-      <div class="mode-tabs" role="tablist">
-        <button type="button" class="mode-tab active" id="modeStorefront">🏪 选店点餐</button>
-        <button type="button" class="mode-tab" id="modeCustom">⚙️ 自定义下单</button>
+          <div id="customOrderPane" class="hidden">
+            <div class="form-group">
+              <label class="form-label">商家地址</label>
+              <input class="form-input" id="merchantAddr" placeholder="0x..." />
+            </div>
+            <div class="form-group">
+              <label class="form-label">餐厅价格 / 餐费 (<span data-currency></span>)</label>
+              <input class="form-input" id="foodAmount" type="number" step="0.001" min="0" placeholder="0.08" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">配送费 (<span data-currency></span>)</label>
+              <input class="form-input" id="deliveryFee" type="number" step="0.001" min="0" placeholder="0.02" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">应付总额 (msg.value = 餐费 + 配送费)</label>
+              <div class="order-amount" id="totalPreview" style="font-size:20px;margin:0">0 <span data-currency></span></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">菜品备注（公开上链，请勿填写地址或电话）</label>
+              <textarea class="form-input" id="orderMetadata" placeholder="例：1份宫保鸡丁 + 1份米饭" rows="2"></textarea>
+            </div>
+          </div>
+
+          <div class="encrypted-box" id="encryptedDeliveryGroup">
+            <div class="encrypted-box-title">
+              <span>🔒 端到端加密配送信息（可选）</span>
+              <span class="encrypted-box-tag">DeliveryVault</span>
+            </div>
+            <div class="form-group" style="margin-bottom:10px">
+              <label class="form-label">加密配送地址（不公开明文上链）</label>
+              <input class="form-input" id="deliveryAddressInput" placeholder="例：望京SOHO T1 1208" />
+            </div>
+            <div class="form-group" style="margin-bottom:0">
+              <label class="form-label">加密联系电话</label>
+              <input class="form-input" id="deliveryPhoneInput" placeholder="例：13800138000" />
+            </div>
+          </div>
+
+          <div class="form-group hidden" id="paymentTokenGroup">
+            <label class="form-label">支付币种（骑手质押统一使用原生币 <span data-currency></span>）</label>
+            <select class="form-input" id="paymentTokenSelect"></select>
+          </div>
+          <button class="btn btn-primary" id="createOrderBtn" disabled>创建订单</button>
+        </div>
       </div>
 
-      <div id="storefrontPane">
-        <div class="store-strip" id="storeStrip"></div>
-        <div class="menu-list" id="menuList"></div>
-        <div class="form-group">
-          <label class="form-label">口味备注（可选，公开上链请勿填写地址或电话）</label>
-          <input class="form-input" id="cartNoteInput" placeholder="例：少辣、不要香菜" />
+      <div class="workspace-col">
+        <!-- Guest v3 Preview Card -->
+        <div class="card v3-preview-card" id="guestHintCard">
+          <div class="card-title">v3 用户端新能力</div>
+          <div class="v3-chip-row">
+            <span class="v3-chip">🔒 端到端加密地址</span>
+            <span class="v3-chip">⭐ 1–5 星链上评价</span>
+            <span class="v3-chip">🛡️ Pull 提现兜底</span>
+          </div>
+          <div class="v3-feature-list">
+            <div class="v3-feature-item"><span>•</span><span>连接钱包后自动同步链上注册店铺与 <strong>ReputationRegistry</strong> 评分。</span></div>
+            <div class="v3-feature-item"><span>•</span><span>收货地址与电话通过浏览器 Web Crypto 加密，仅授权参与方可见。</span></div>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('connectBtn').click()">连接钱包开始下单</button>
         </div>
-        <div class="cart-summary" id="cartSummary"></div>
-      </div>
 
-      <div id="customOrderPane" class="hidden">
-        <div class="form-group">
-          <label class="form-label">商家地址</label>
-          <input class="form-input" id="merchantAddr" placeholder="0x..." />
-        </div>
-        <div class="form-group">
-          <label class="form-label">餐厅价格 / 餐费 (<span data-currency></span>)</label>
-          <input class="form-input" id="foodAmount" type="number" step="0.001" min="0" placeholder="0.08" />
-        </div>
-        <div class="form-group">
-          <label class="form-label">配送费 (<span data-currency></span>)</label>
-          <input class="form-input" id="deliveryFee" type="number" step="0.001" min="0" placeholder="0.02" />
-        </div>
-        <div class="form-group">
-          <label class="form-label">应付总额 (msg.value = 餐费 + 配送费)</label>
-          <div class="order-amount" id="totalPreview" style="font-size:18px;margin:0">0 <span data-currency></span></div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">菜品备注（公开上链，请勿填写地址或电话）</label>
-          <textarea class="form-input" id="orderMetadata" placeholder="例：1份宫保鸡丁 + 1份米饭" rows="2"></textarea>
-        </div>
-      </div>
-      <div class="form-group" id="encryptedDeliveryGroup">
-        <label class="form-label">🔒 加密配送地址（可选，端到端加密后存独立合约，不公开明文）</label>
-        <input class="form-input" id="deliveryAddressInput" placeholder="例：望京SOHO T1 1208" />
-        <label class="form-label" style="margin-top:8px">🔒 加密联系电话（可选）</label>
-        <input class="form-input" id="deliveryPhoneInput" placeholder="例：13800138000" />
-      </div>
-      <div class="form-group hidden" id="paymentTokenGroup">
-        <label class="form-label">支付币种（骑手质押统一使用原生币 <span data-currency></span>）</label>
-        <select class="form-input" id="paymentTokenSelect"></select>
-      </div>
-      <button class="btn btn-primary" id="createOrderBtn" disabled>创建订单</button>
-    </div>
+        <!-- Pending Withdrawal Banner -->
+        <div class="card hidden" id="withdrawalBanner"></div>
 
-    <!-- Current Order Display -->
-    <div class="card hidden" id="currentOrderCard">
-      <div class="card-title" style="background-image:linear-gradient(90deg,#4CAF50,#4CAF50);">当前订单</div>
-      <div id="currentOrderInfo"></div>
-    </div>
+        <!-- Privacy Key Banner -->
+        <div class="card hidden" id="privacyKeyCard">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px">
+            <span id="privacyKeyStatus">🔒 隐私密钥未检查</span>
+            <button type="button" class="btn btn-sm btn-outline" id="registerPrivacyKeyBtn">生成并注册隐私公钥</button>
+          </div>
+        </div>
 
-    <!-- History Orders -->
-    <div class="card">
-      <div class="card-title" style="background-image:linear-gradient(90deg,#4CAF50,#4CAF50);">我的历史订单</div>
-      <div id="historyPager" hidden style="margin-bottom:12px">
-        <button class="btn btn-sm" id="previousPage">上一页</button>
-        <span id="pageNumber"></span>
-        <button class="btn btn-sm" id="nextPage">下一页</button>
+        <!-- Current Order Display -->
+        <div class="card hidden" id="currentOrderCard">
+          <div class="card-title">当前订单</div>
+          <div id="currentOrderInfo"></div>
+        </div>
+
+        <!-- History Orders -->
+        <div class="card">
+          <div class="card-title">我的历史订单</div>
+          <div id="historyPager" hidden>
+            <button class="btn btn-sm" id="previousPage">上一页</button>
+            <span id="pageNumber"></span>
+            <button class="btn btn-sm" id="nextPage">下一页</button>
+          </div>
+          <div id="historyOrders"><div class="empty-state">连接钱包后查看你的链上订单记录</div></div>
+        </div>
       </div>
-      <div id="historyOrders"><div class="empty-state">暂无订单</div></div>
     </div>
   </div>
 
-  <!-- Bottom Nav -->
+  <!-- Bottom Nav (Mobile) -->
   <div class="bottom-nav">
     <a class="nav-link customer-link active" href="customer.html">
       <span class="nav-icon">👤</span>用户端
@@ -460,8 +245,9 @@
           walletAddr.textContent = shortAddr(currentAccount);
           walletAddr.classList.remove('hidden');
           connectBtn.textContent = '已连接';
-          connectBtn.style.borderColor = '#4CAF50';
-          connectBtn.style.color = '#4CAF50';
+          connectBtn.classList.add('connected');
+          const guestCard = document.getElementById('guestHintCard');
+          if (guestCard) guestCard.classList.add('hidden');
           createBtn.disabled = false;
           return true;
         } catch (error) {
