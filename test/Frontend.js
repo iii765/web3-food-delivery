@@ -309,4 +309,31 @@ describe("T0 前端", function () {
     expect(readFile("rider.html")).to.not.include(">加载中...<");
     expect(readFile("admin.html")).to.include('class="status-dot connecting"');
   });
+
+  it("bindNetworks 保留导航链接原有 tab 与 store 查询参数", () => {
+    const links = [
+      { search: "?tab=orders" },
+      { search: "?tab=mine" },
+      { search: "?store=sichuan-bistro" },
+      { search: "" },
+    ];
+    const context = {
+      window: { WEB3_FOOD_CONFIG: require("../frontend/config") },
+      location: { search: "?chain=31337" },
+      URLSearchParams,
+      document: {
+        querySelectorAll(sel) {
+          if (sel === "[data-chainid]") return [];
+          return links;
+        },
+      },
+    };
+    const source = fs.readFileSync(require.resolve("../frontend/order-ui"), "utf8");
+    const ui = vm.runInNewContext(source + "\norderUI", context);
+    ui.bindNetworks();
+    expect(links[0].search).to.equal("?tab=orders&chain=31337");
+    expect(links[1].search).to.equal("?tab=mine&chain=31337");
+    expect(links[2].search).to.equal("?store=sichuan-bistro&chain=31337");
+    expect(links[3].search).to.equal("?chain=31337");
+  });
 });

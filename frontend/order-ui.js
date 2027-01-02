@@ -11,11 +11,17 @@ const orderUI = (() => {
       const id = button.dataset.chainid;
       button.classList.toggle("active", id === String(network.chainId));
       button.addEventListener("click", () => {
-        if (id !== String(network.chainId)) location.search = "?chain=" + id;
+        if (id !== String(network.chainId)) {
+          const qs = new URLSearchParams(location.search);
+          qs.set("chain", id);
+          location.search = "?" + qs.toString();
+        }
       });
     }
     for (const link of document.querySelectorAll(".bottom-nav a, .top-nav a, a.brand-home, a[data-chain-link]")) {
-      link.search = "?chain=" + network.chainId;
+      const qs = new URLSearchParams(link.search);
+      qs.set("chain", String(network.chainId));
+      link.search = "?" + qs.toString();
     }
   }
 
