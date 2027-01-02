@@ -123,6 +123,18 @@
 - **部署交易**：[`0x6a6b...16cd`](https://testnet.monadexplorer.com/tx/0x6a6b8c87db0738674516e41742b3328352328ad269b1bce7225b50c7df1716cd) · 区块 `93378491` · Gas `1199051` · 耗时 `4109 ms`
 - **前端同步**：已写入 `frontend/config.js` 的 `"10143".riderRegistryAddress`，并导出 `window.RIDER_REGISTRY_ABI`。
 
+### 链上源码开源验证（2027-01-02）
+
+已在 **MonadVision Sourcify**（`https://sourcify-api-monad.blockvision.org`）与**全球 Sourcify v2**（`https://sourcify.dev/server/v2`）完成全部 5 个合约的源码验证，均为最高等级完全匹配（`perfect` / `exact_match`）：
+
+| 合约 | 地址 | MonadVision 验证状态 | 全球 Sourcify v2 状态 |
+| --- | --- | --- | --- |
+| `OrderContract` | [`0x7100...1F3F`](https://testnet.monadvision.com/contracts/full_match/10143/0x71003977FBb2AE4E50dd6c3Ae3dA8C6737881F3F/) | `perfect` (`full_match`) | [`exact_match`](https://repo.sourcify.dev/10143/0x71003977FBb2AE4E50dd6c3Ae3dA8C6737881F3F) |
+| `MerchantRegistry` | [`0xd05e...395F`](https://testnet.monadvision.com/contracts/full_match/10143/0xd05e67893B927366D5b1b943ad089dEA33C1395F/) | `perfect` (`full_match`) | [`exact_match`](https://repo.sourcify.dev/10143/0xd05e67893B927366D5b1b943ad089dEA33C1395F) |
+| `RiderRegistry` | [`0xd7C2...8830`](https://testnet.monadvision.com/contracts/full_match/10143/0xd7C295DBc8568526c435B0f0a5460419D7728830/) | `perfect` (`full_match`) | [`exact_match`](https://repo.sourcify.dev/10143/0xd7C295DBc8568526c435B0f0a5460419D7728830) |
+| `ReputationRegistry` | [`0x60D0...e261`](https://testnet.monadvision.com/contracts/full_match/10143/0x60D07e6f53aBD6473907ef5B50A035039210e261/) | `perfect` (`full_match`) | [`exact_match`](https://repo.sourcify.dev/10143/0x60D07e6f53aBD6473907ef5B50A035039210e261) |
+| `DeliveryVault` | [`0xef2f...8eea`](https://testnet.monadvision.com/contracts/full_match/10143/0xef2f922538dE73f94c29a216e31E7FB5c8Ff8eea/) | `perfect` (`full_match`) | [`exact_match`](https://repo.sourcify.dev/10143/0xef2f922538dE73f94c29a216e31E7FB5c8Ff8eea) |
+
 ## 1. 部署前准备
 
 - [ ] 准备一个**专用部署钱包**，不要用主钱包私钥

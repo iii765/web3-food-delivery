@@ -8,6 +8,8 @@ function cleanEnv(value) {
 const monadRpcUrl = cleanEnv(process.env.MONAD_RPC_URL);
 const privateKey = cleanEnv(process.env.PRIVATE_KEY);
 const etherscanApiKey = cleanEnv(process.env.ETHERSCAN_API_KEY);
+const sourcifyApiUrl = cleanEnv(process.env.SOURCIFY_API_URL) || "https://sourcify-api-monad.blockvision.org";
+const sourcifyBrowserUrl = cleanEnv(process.env.SOURCIFY_BROWSER_URL) || "https://testnet.monadvision.com";
 
 /** @type import('hardhat/config').HardhatUserConfig */
 module.exports = {
@@ -27,6 +29,12 @@ module.exports = {
     },
   },
   etherscan: {
+    enabled: Boolean(etherscanApiKey),
     apiKey: etherscanApiKey,
+  },
+  sourcify: {
+    enabled: true,
+    apiUrl: sourcifyApiUrl,
+    browserUrl: sourcifyBrowserUrl,
   },
 };
