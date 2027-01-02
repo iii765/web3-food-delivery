@@ -488,7 +488,7 @@ function createApp(options = {}) {
       if (!["customer", "merchant", "rider"].includes(role)) {
         return sendJson(res, 400, { error: "不支持直接注册该角色" });
       }
-      if (db.prepare("SELECT 1 FROM users WHERE username = ?").get(username)) {
+      if (db.prepare("SELECT 1 FROM users WHERE LOWER(username) = LOWER(?)").get(username)) {
         return sendJson(res, 409, { error: "该账号已存在" });
       }
 
@@ -558,7 +558,7 @@ function createApp(options = {}) {
       const body = await readJsonBody(req);
       const username = String(body.username || "").trim();
       const password = String(body.password || "");
-      const user = db.prepare("SELECT * FROM users WHERE username = ?").get(username);
+      const user = db.prepare("SELECT * FROM users WHERE LOWER(username) = LOWER(?)").get(username);
       if (!user || !verifyPassword(password, user.password_hash)) {
         return sendJson(res, 401, { error: "账号或密码错误" });
       }

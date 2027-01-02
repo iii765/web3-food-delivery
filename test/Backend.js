@@ -71,6 +71,8 @@ describe("v4 全栈后端 REST + SQLite", function () {
     expect((await req("/api/merchant/dishes")).status).to.equal(401);
 
     const custToken = await login("user1");
+    expect((await req("/api/auth/login", { method: "POST", body: { username: "User1", password: "123456" } })).status).to.equal(200);
+    expect((await req("/api/auth/register", { method: "POST", body: { username: "USER1", password: "password123", role: "customer" } })).status).to.equal(409);
     expect((await req("/api/merchant/dishes", { token: custToken })).status).to.equal(403);
     expect((await req("/api/admin/overview", { token: custToken })).status).to.equal(403);
 
