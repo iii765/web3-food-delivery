@@ -212,6 +212,7 @@ describe("T0 前端", function () {
       vm.runInNewContext(fs.readFileSync(path.join(tmpDir, "order-abi.js"), "utf8"), abiContext);
       expect(abiContext.window.ORDER_ABI).to.deep.equal((await artifacts.readArtifact("OrderContract")).abi);
       expect(abiContext.window.REGISTRY_ABI).to.deep.equal((await artifacts.readArtifact("MerchantRegistry")).abi);
+      expect(abiContext.window.RIDER_REGISTRY_ABI).to.deep.equal((await artifacts.readArtifact("RiderRegistry")).abi);
       expect(abiContext.window.REPUTATION_ABI).to.deep.equal((await artifacts.readArtifact("ReputationRegistry")).abi);
       expect(abiContext.window.VAULT_ABI).to.deep.equal((await artifacts.readArtifact("DeliveryVault")).abi);
     } finally {
@@ -274,14 +275,29 @@ describe("T0 前端", function () {
     }
 
     const indexHtml = readFile("index.html");
-    for (const token of ["OrderContract v3", "MerchantRegistry", "ReputationRegistry", "DeliveryVault", "searchInput", "categoryRow", "merchantFeed"]) {
+    for (const token of ["OrderContract v3", "MerchantRegistry", "RiderRegistry", "ReputationRegistry", "DeliveryVault", "searchInput", "categoryRow", "merchantFeed", "getActiveMerchants"]) {
       expect(indexHtml).to.include(token);
     }
     expect(indexHtml).to.not.include("OrderContract v2");
 
     const customerHtml = readFile("customer.html");
-    for (const token of ["menuCats", "mobileCartBar", "checkoutSheetBackdrop", "chain-record"]) {
+    for (const token of ["menuCats", "mobileCartBar", "checkoutSheetBackdrop", "chain-record", "loadPublicCatalog"]) {
       expect(customerHtml).to.include(token);
+    }
+
+    const merchantHtml = readFile("merchant.html");
+    for (const token of ["dishEditorList", "addDishBtn", "fillSampleMenuBtn"]) {
+      expect(merchantHtml).to.include(token);
+    }
+
+    const riderHtml = readFile("rider.html");
+    for (const token of ["riderRegistryCard", "registerRider", "setRiderOnline"]) {
+      expect(riderHtml).to.include(token);
+    }
+
+    const adminHtml = readFile("admin.html");
+    for (const token of ["setRequireRegisteredMerchant", "requireMerchantDisplay", "merchantDirectoryList", "riderDirectoryList"]) {
+      expect(adminHtml).to.include(token);
     }
 
     for (const name of ["customer.html", "merchant.html", "rider.html", "admin.html"]) {

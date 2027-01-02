@@ -123,6 +123,7 @@
     <div class="owner-stat"><div class="k">配送超时 (deliveryTimeout)</div><div class="v" id="deliveryTimeoutDisplay">--</div></div>
     <div class="owner-stat"><div class="k">骑手保证金 (riderStake)</div><div class="v" id="riderStakeDisplay">--</div></div>
     <div class="owner-stat"><div class="k">可提取协议费</div><div class="v" id="ownerProtocolFeesDisplay">--</div></div>
+    <div class="owner-stat"><div class="k">商家接单准入</div><div class="v" id="requireMerchantDisplay">--</div></div>
   </div>
   <div class="owner-forms">
     <form class="owner-form" id="withdrawFeesForm">
@@ -158,6 +159,30 @@
       <input id="withdrawTokenTo" type="text" placeholder="收款地址 0x..." required>
       <button type="submit" class="refresh-btn btn-sm" id="withdrawTokenFeesBtn">提取代币协议费</button>
     </form>
+    <form class="owner-form" id="merchantGateForm">
+      <label for="requireMerchantSelect">商家接单准入开关</label>
+      <select id="requireMerchantSelect">
+        <option value="false">不限商家（开放体验）</option>
+        <option value="true">仅限已入驻且营业中商家</option>
+      </select>
+      <div class="hint">开启后仅 MerchantRegistry 活跃商家可接新单</div>
+      <button type="submit" class="refresh-btn btn-sm" id="updateMerchantGateBtn">更新准入策略</button>
+    </form>
+  </div>
+</div>
+
+<!-- 入驻名录 -->
+<div class="orders-section registry-directory">
+  <h2>入驻商家与骑手名录</h2>
+  <div class="owner-forms" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+    <div class="owner-form">
+      <div style="font-size:13px;font-weight:700;color:var(--text)">已入驻商家 <span id="regMerchantCount" style="color:var(--muted);font-weight:500"></span></div>
+      <div id="merchantDirectoryList" style="font-size:12.5px;color:var(--muted)">读取中…</div>
+    </div>
+    <div class="owner-form">
+      <div style="font-size:13px;font-weight:700;color:var(--text)">已入驻骑手 <span id="regRiderCount" style="color:var(--muted);font-weight:500"></span></div>
+      <div id="riderDirectoryList" style="font-size:12.5px;color:var(--muted)">读取中…</div>
+    </div>
   </div>
 </div>
 
@@ -359,14 +384,20 @@ async function fetchAllOrders() {
     const block = await provider.getBlock('latest');
     const blockTag = block.number;
     const opts = { blockTag };
-    const [count, fees, ownerAddr, timeoutSec, stakeWei] = await Promise.all([
+    const [count, fees, ownerAddr, timeoutSec, stakeWei, reqMerchant] = await Promise.all([
       contract.orderCount(opts),
       contract.protocolFees(opts),
       contract.owner(opts),
       contract.deliveryTimeout(opts),
       contract.riderStake(opts),
+      contract.requireRegisteredMerchant(opts),
     ]);
     updateOwnerMeta(ownerAddr, timeoutSec, stakeWei, fees);
+    const gateEl = document.getElementById('requireMerchantDisplay');
+    if (gateEl) gateEl.textContent = reqMerchant ? '仅限已入驻商家' : '不限商家';
+    const gateSel = document.getElementById('requireMerchantSelect');
+    if (gateSel) gateSel.value = reqMerchant ? 'true' : 'false';
+    loadRegistryDirectories();
     const countNum = Number(count);
     totalOrderCount = countNum;
     document.getElementById('totalOrders').textContent = countNum;
@@ -680,6 +711,75 @@ document.getElementById('withdrawTokenFeesForm').addEventListener('submit', asyn
     btn.disabled = false;
   }
 });
+
+document.getElementById('merchantGateForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const btn = document.getElementById('updateMerchantGateBtn');
+  const required = document.getElementById('requireMerchantSelect').value === 'true';
+  if (!confirm(`确认将商家接单准入策略改为「${required ? '仅限已入驻且营业中商家' : '不限商家'}」？`)) return;
+  btn.disabled = true;
+  try {
+    const session = await ensureOwnerSession();
+    const tx = await session.contract.setRequireRegisteredMerchant(required);
+    await tx.wait();
+    await refreshAll();
+    alert(`准入策略已更新，交易：${tx.hash.slice(0, 10)}...`);
+  } catch (error) {
+    alert(error.shortMessage || error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function loadRegistryDirectories() {
+  const mList = document.getElementById('merchantDirectoryList');
+  const rList = document.getElementById('riderDirectoryList');
+  const mCount = document.getElementById('regMerchantCount');
+  const rCount = document.getElementById('regRiderCount');
+  if (networkCfg.registryAddress && window.REGISTRY_ABI && window.REGISTRY_ABI.length > 0) {
+    try {
+      const reg = new ethers.Contract(networkCfg.registryAddress, window.REGISTRY_ABI, provider);
+      const total = Number(await reg.getMerchantCount());
+      mCount.textContent = `(${total})`;
+      if (total === 0) {
+        mList.textContent = '暂无链上入驻商家';
+      } else {
+        const addrs = await reg.getAllMerchants(0, 20);
+        const rows = await Promise.all(addrs.map(a => reg.getMerchant(a)));
+        mList.innerHTML = rows.map(m =>
+          `<div style="padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center">
+            <span style="color:var(--text)">${orderUI.note(m.name)} <span style="color:var(--muted)">(${orderUI.note(m.category || '未分类')})</span></span>
+            <span class="status-badge ${m.active ? 'completed' : 'cancelled'}">${m.active ? '营业中' : '已打烊'}</span>
+          </div>`
+        ).join('');
+      }
+    } catch { mList.textContent = '读取失败'; }
+  } else {
+    mList.textContent = '当前网络未配置 MerchantRegistry';
+  }
+
+  if (networkCfg.riderRegistryAddress && window.RIDER_REGISTRY_ABI && window.RIDER_REGISTRY_ABI.length > 0) {
+    try {
+      const rReg = new ethers.Contract(networkCfg.riderRegistryAddress, window.RIDER_REGISTRY_ABI, provider);
+      const total = Number(await rReg.getRiderCount());
+      rCount.textContent = `(${total})`;
+      if (total === 0) {
+        rList.textContent = '暂无链上入驻骑手';
+      } else {
+        const addrs = await rReg.getAllRiders(0, 20);
+        const rows = await Promise.all(addrs.map(a => rReg.getRider(a)));
+        rList.innerHTML = rows.map(r =>
+          `<div style="padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center">
+            <span style="color:var(--text)">${orderUI.note(r.name)} <span style="color:var(--muted)">(${orderUI.note(r.vehicle)} · ${orderUI.note(r.serviceArea || '未填片区')})</span></span>
+            <span class="status-badge ${r.online ? 'completed' : 'cancelled'}">${r.online ? '接单中' : '已收工'}</span>
+          </div>`
+        ).join('');
+      }
+    } catch { rList.textContent = '读取失败'; }
+  } else {
+    rList.textContent = '当前网络未配置 RiderRegistry';
+  }
+}
 
 document.getElementById('adminPrevBtn').addEventListener('click', () => {
   if (currentPage > 0) {

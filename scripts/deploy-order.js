@@ -2,7 +2,7 @@ const hre = require("hardhat");
 const fs = require("fs");
 const path = require("path");
 
-function updateLocalFrontendConfig(address, registryAddress, reputationAddress, vaultAddress) {
+function updateLocalFrontendConfig(address, registryAddress, reputationAddress, vaultAddress, riderRegistryAddress) {
   const configPath = path.join(__dirname, "..", "frontend", "config.js");
   const source = fs.readFileSync(configPath, "utf8");
   // 限制在 31337 配置块内，避免覆盖 Monad Testnet 地址。
@@ -18,6 +18,9 @@ function updateLocalFrontendConfig(address, registryAddress, reputationAddress, 
   body = body.replace(/(contractAddress:\s*)"0x[a-fA-F0-9]{40}"/, `$1"${address}"`);
   if (/registryAddress:\s*(null|"0x[a-fA-F0-9]{40}")/.test(body)) {
     body = body.replace(/(registryAddress:\s*)(null|"0x[a-fA-F0-9]{40}")/, `$1"${registryAddress}"`);
+  }
+  if (riderRegistryAddress && /riderRegistryAddress:\s*(null|"0x[a-fA-F0-9]{40}")/.test(body)) {
+    body = body.replace(/(riderRegistryAddress:\s*)(null|"0x[a-fA-F0-9]{40}")/, `$1"${riderRegistryAddress}"`);
   }
   if (/reputationAddress:\s*(null|"0x[a-fA-F0-9]{40}")/.test(body)) {
     body = body.replace(/(reputationAddress:\s*)(null|"0x[a-fA-F0-9]{40}")/, `$1"${reputationAddress}"`);
@@ -64,15 +67,21 @@ async function main() {
   const vaultAddress = await vault.getAddress();
   console.log(`✅ DeliveryVault deployed to: ${vaultAddress}`);
 
+  const RiderRegistry = await hre.ethers.getContractFactory("RiderRegistry");
+  const riderRegistry = await RiderRegistry.deploy();
+  await riderRegistry.waitForDeployment();
+  const riderRegistryAddress = await riderRegistry.getAddress();
+  console.log(`✅ RiderRegistry deployed to: ${riderRegistryAddress}`);
+
   await (await contract.setMerchantRegistry(registryAddress)).wait();
   await (await contract.setReputationRegistry(reputationAddress)).wait();
   await (await reputation.setOrderContract(address)).wait();
   await (await vault.setOrderContract(address)).wait();
-  console.log(`🔗 已绑定 MerchantRegistry: ${registryAddress} · ReputationRegistry: ${reputationAddress} · DeliveryVault: ${vaultAddress}`);
+  console.log(`🔗 已绑定 MerchantRegistry: ${registryAddress} · ReputationRegistry: ${reputationAddress} · DeliveryVault: ${vaultAddress} · RiderRegistry: ${riderRegistryAddress}`);
 
   // 内存链在脚本退出时销毁，不能把临时地址写入持久的前端配置。
   if (hre.network.name === "localhost") {
-    updateLocalFrontendConfig(address, registryAddress, reputationAddress, vaultAddress);
+    updateLocalFrontendConfig(address, registryAddress, reputationAddress, vaultAddress, riderRegistryAddress);
     console.log("运行 npm run serve 后访问 http://127.0.0.1:8081/");
   } else if (hre.network.name === "monadTestnet") {
     console.log("请核对部署记录后手动同步 Monad 地址、registryAddress、reputationAddress 与 vaultAddress。");

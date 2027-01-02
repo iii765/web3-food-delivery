@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>热食直达 · 链上托管外卖</title>
   <link rel="stylesheet" href="./theme.css">
+  <script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
+  <script src="./order-abi.js"></script>
   <script src="./stores.js"></script>
   <script src="./food-art.js"></script>
 </head>
@@ -134,6 +136,33 @@
       let activeCat = 'all';
       let activeSort = 'default';
       let keyword = '';
+      let onChainStores = [];
+      let merchantRatings = new Map();
+      let loadToken = 0;
+
+      function esc(val) {
+        return String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function safeImgUrl(url) {
+        const s = String(url ?? '').trim();
+        return /^https?:\/\/.+/i.test(s) ? s : '';
+      }
+
+      function dishThumbTag(item, store, className) {
+        const fallback = art.getDishThumb(item, store);
+        const safe = safeImgUrl(item && item.image);
+        const cls = className ? ` class="${className}"` : '';
+        if (safe) {
+          return `<img${cls} src="${esc(safe)}" data-fallback="${esc(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fallback" alt="${esc(item.name)}" loading="lazy" />`;
+        }
+        return `<img${cls} src="${fallback}" alt="${esc(item.name)}" loading="lazy" />`;
+      }
 
       // 注入线性图标
       document.getElementById('pinIcon').innerHTML = art.icon('pin', 17);
@@ -175,7 +204,8 @@
       function renderFeed() {
         const cfg = networks[activeChain];
         const currency = cfg.currency;
-        let list = window.WEB3_FOOD_STORES.getStores(activeChain);
+        const baseStores = window.WEB3_FOOD_STORES.getStores(activeChain);
+        let list = [...onChainStores, ...baseStores];
 
         if (activeCat !== 'all') {
           list = list.filter(s => art.storeCategoryKey(s) === activeCat);
@@ -218,22 +248,31 @@
         feed.innerHTML = list.map(store => {
           const minPrice = minPriceOf(store);
           const preview = store.items.slice(0, 3);
+          const rating = merchantRatings.get(String(store.merchantAddress || '').toLowerCase());
+          const ratingHtml = rating && rating.count > 0
+            ? `<span class="merchant-rating num">${art.icon('star', 12)} ${(rating.avgX100 / 100).toFixed(1)} (${rating.count})</span><span>·</span>`
+            : '';
+          const storeThumb = store.isOnChain && preview[0] && safeImgUrl(preview[0].image)
+            ? dishThumbTag(preview[0], store, 'merchant-thumb')
+            : `<img class="merchant-thumb" src="${art.getStoreThumb(store)}" alt="${esc(store.name)}" loading="lazy" />`;
+          const badgeLabel = store.isOnChain ? '链上入驻' : '托管保障';
           return `
             <a class="merchant-card" href="customer.html?chain=${activeChain}&store=${encodeURIComponent(store.id)}">
-              <img class="merchant-thumb" src="${art.getStoreThumb(store)}" alt="${store.name}" loading="lazy" />
+              ${storeThumb}
               <div class="merchant-body">
                 <div class="merchant-title-row">
-                  <div class="merchant-name">${store.name}</div>
-                  <span class="merchant-badge-tag">托管保障</span>
+                  <div class="merchant-name">${esc(store.name)}</div>
+                  <span class="merchant-badge-tag">${badgeLabel}</span>
                 </div>
                 <div class="merchant-meta">
-                  <span>${store.tag}</span>
+                  ${ratingHtml}
+                  <span>${esc(store.tag)}</span>
                   <span>·</span>
                   <span class="num">${store.items.length} 道菜品</span>
                 </div>
                 <div class="merchant-fees num">
-                  <span>起步 <strong>${minPrice} ${currency}</strong></span>
-                  <span>配送 <strong>${store.deliveryFee} ${currency}</strong></span>
+                  <span>起步 <strong>${esc(minPrice)} ${currency}</strong></span>
+                  <span>配送 <strong>${esc(store.deliveryFee)} ${currency}</strong></span>
                 </div>
                 <div class="merchant-tags">
                   <span class="promo-tag">先托管后结算</span>
@@ -242,9 +281,9 @@
                 <div class="merchant-dishes-preview">
                   ${preview.map(item => `
                     <div class="mini-dish">
-                      <img src="${art.getDishThumb(item, store)}" alt="${item.name}" loading="lazy" />
-                      <span class="mini-dish-name">${item.name}</span>
-                      <span class="mini-dish-price num">${item.price}<span style="font-size:10px;font-weight:600"> ${currency}</span></span>
+                      ${dishThumbTag(item, store, '')}
+                      <span class="mini-dish-name">${esc(item.name)}</span>
+                      <span class="mini-dish-price num">${esc(item.price)}<span style="font-size:10px;font-weight:600"> ${currency}</span></span>
                     </div>
                   `).join('')}
                 </div>
@@ -252,6 +291,72 @@
             </a>
           `;
         }).join('');
+      }
+
+      async function loadPublicChainData() {
+        const currentToken = ++loadToken;
+        onChainStores = [];
+        merchantRatings = new Map();
+        const cfg = networks[activeChain];
+        if (typeof ethers === 'undefined' || !cfg.rpc) return;
+        const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { batchMaxCount: 1, cacheTimeout: -1 });
+        try {
+          if (cfg.registryAddress && window.REGISTRY_ABI && window.REGISTRY_ABI.length > 0) {
+            const registry = new ethers.Contract(cfg.registryAddress, window.REGISTRY_ABI, provider);
+            const addrs = await registry.getActiveMerchants(0, 20);
+            const records = await Promise.all(addrs.map(a => registry.getMerchant(a)));
+            const loaded = [];
+            for (const m of records) {
+              let items = [];
+              try {
+                const parsed = JSON.parse(m.menuURI);
+                if (Array.isArray(parsed)) {
+                  items = parsed.map((item, idx) => ({
+                    id: String(item.id || `item-${idx}`),
+                    name: String(item.name || '未命名菜品'),
+                    desc: String(item.desc || ''),
+                    price: String(item.price || '0.001'),
+                    image: safeImgUrl(item.image),
+                  }));
+                }
+              } catch {}
+              if (items.length > 0) {
+                loaded.push({
+                  id: `chain-${m.account}`,
+                  name: String(m.name),
+                  tag: String(m.category || '链上入驻商家'),
+                  deliveryFee: ethers.formatEther(m.defaultDeliveryFee),
+                  merchantAddress: m.account,
+                  isOnChain: true,
+                  items,
+                });
+              }
+            }
+            if (currentToken !== loadToken) return;
+            onChainStores = loaded;
+          }
+
+          if (cfg.reputationAddress && window.REPUTATION_ABI && window.REPUTATION_ABI.length > 0) {
+            const rep = new ethers.Contract(cfg.reputationAddress, window.REPUTATION_ABI, provider);
+            const allMerchants = [...new Set([...onChainStores, ...window.WEB3_FOOD_STORES.getStores(activeChain)].map(s => s.merchantAddress))];
+            const nextRatings = new Map();
+            await Promise.all(allMerchants.map(async addr => {
+              try {
+                const [avgX100, count] = await rep.getMerchantAverageRating(addr);
+                if (Number(count) > 0) {
+                  nextRatings.set(addr.toLowerCase(), { avgX100: Number(avgX100), count: Number(count) });
+                }
+              } catch {}
+            }));
+            if (currentToken !== loadToken) return;
+            merchantRatings = nextRatings;
+          }
+          renderFeed();
+        } catch {
+          // 公共 RPC 不可达时静默回退至本地示例门店，不阻塞首页浏览
+        } finally {
+          provider.destroy();
+        }
       }
 
       function syncCategoryUI() {
@@ -286,6 +391,7 @@
           <div>网络：${cfg.name} (${cfg.chainId}) · ${cfg.currency}</div>
           <div>OrderContract：${fmtAddr(cfg.contractAddress)}</div>
           <div>MerchantRegistry：${fmtAddr(cfg.registryAddress)}</div>
+          <div>RiderRegistry：${fmtAddr(cfg.riderRegistryAddress)}</div>
           <div>ReputationRegistry：${fmtAddr(cfg.reputationAddress)}</div>
           <div>DeliveryVault：${fmtAddr(cfg.vaultAddress)}</div>
           <div>分账：餐费 90% 商家 · 配送费 90% 骑手 · 平台各 10%</div>
@@ -363,11 +469,13 @@
           history.replaceState(null, '', url.toString());
           syncNetworkUI();
           renderFeed();
+          loadPublicChainData();
         });
       });
 
       syncNetworkUI();
       renderFeed();
+      loadPublicChainData();
     })();
   </script>
 </body>

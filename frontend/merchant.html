@@ -102,7 +102,18 @@
             <input class="form-input" id="shopCategory" placeholder="分类（例如 川菜 · 盖饭）">
             <input class="form-input" id="shopDesc" placeholder="简介">
             <input class="form-input" id="shopFee" type="text" inputmode="decimal" placeholder="默认配送费（例如 0.002）">
-            <textarea class="form-input" id="shopMenuURI" rows="3" placeholder='菜单 JSON 数组，例：[{"name":"宫保鸡丁","desc":"微辣","price":"0.012"}]' style="font-family:var(--font-mono)"></textarea>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:2px">
+              <span class="form-label" style="margin:0">可视化菜品菜单（自动生成链上 JSON）</span>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="btn btn-sm btn-ghost" id="fillSampleMenuBtn">填充示例</button>
+                <button type="button" class="btn btn-sm btn-outline" id="addDishBtn">+ 新增菜品</button>
+              </div>
+            </div>
+            <div id="dishEditorList" style="display:flex;flex-direction:column;gap:8px"></div>
+            <details class="chain-record" style="margin-top:0">
+              <summary>高级：查看 / 编辑原始菜单 JSON</summary>
+              <textarea class="form-input" id="shopMenuURI" rows="4" placeholder='[{"name":"宫保鸡丁","desc":"微辣","price":"0.012","image":""}]' style="margin-top:8px;font-family:var(--font-mono);font-size:12px"></textarea>
+            </details>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button type="button" class="btn btn-sm btn-accept" id="saveMerchantBtn">注册/保存店铺</button>
               <button type="button" class="btn btn-sm btn-outline" id="toggleActiveBtn" hidden>切换营业状态</button>
@@ -416,6 +427,107 @@
         } catch {}
       }
 
+      let dishDrafts = [];
+
+      function escAttr(val) {
+        return String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/"/g, '&quot;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      function syncDraftsToJson() {
+        const clean = dishDrafts
+          .filter(d => d && (String(d.name || '').trim() || String(d.price || '').trim()))
+          .map((d, i) => {
+            const obj = {
+              id: d.id || `dish-${i + 1}`,
+              name: String(d.name || '').trim(),
+              desc: String(d.desc || '').trim(),
+              price: String(d.price || '').trim(),
+            };
+            const img = String(d.image || '').trim();
+            if (/^https?:\/\/.+/i.test(img)) obj.image = img;
+            return obj;
+          });
+        document.getElementById('shopMenuURI').value = clean.length ? JSON.stringify(clean) : '';
+      }
+
+      function renderDishEditor() {
+        const listEl = document.getElementById('dishEditorList');
+        if (!listEl) return;
+        if (dishDrafts.length === 0) {
+          listEl.innerHTML = '<div class="empty-state" style="padding:14px">暂无菜品，点击「+ 新增菜品」或「填充示例」快速录入</div>';
+          return;
+        }
+        listEl.innerHTML = dishDrafts.map((d, idx) => `
+          <div style="border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface-sub);display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <span style="font-size:12px;font-weight:700;color:var(--muted)">菜品 #${idx + 1}</span>
+              <button type="button" class="cart-clear" data-del-dish="${idx}">删除</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:6px">
+              <input class="form-input" data-dish-field="name" data-idx="${idx}" value="${escAttr(d.name)}" placeholder="菜名（必填）" style="padding:7px 9px;font-size:13px">
+              <input class="form-input num" data-dish-field="price" data-idx="${idx}" value="${escAttr(d.price)}" placeholder="价格 ${currency}" style="padding:7px 9px;font-size:13px">
+            </div>
+            <input class="form-input" data-dish-field="desc" data-idx="${idx}" value="${escAttr(d.desc)}" placeholder="菜品简介（选填）" style="padding:7px 9px;font-size:12.5px">
+            <input class="form-input" data-dish-field="image" data-idx="${idx}" value="${escAttr(d.image)}" placeholder="图片链接 https://...（选填，留空用默认美食图）" style="padding:7px 9px;font-size:12px">
+          </div>
+        `).join('');
+
+        listEl.querySelectorAll('[data-dish-field]').forEach(input => {
+          input.addEventListener('input', () => {
+            const idx = Number(input.dataset.idx);
+            const field = input.dataset.dishField;
+            if (dishDrafts[idx]) {
+              dishDrafts[idx][field] = input.value;
+              syncDraftsToJson();
+            }
+          });
+        });
+        listEl.querySelectorAll('[data-del-dish]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            dishDrafts.splice(Number(btn.dataset.delDish), 1);
+            renderDishEditor();
+            syncDraftsToJson();
+          });
+        });
+      }
+
+      document.getElementById('addDishBtn').addEventListener('click', () => {
+        dishDrafts.push({ id: `dish-${Date.now()}`, name: '', desc: '', price: '0.01', image: '' });
+        renderDishEditor();
+        syncDraftsToJson();
+      });
+
+      document.getElementById('fillSampleMenuBtn').addEventListener('click', () => {
+        dishDrafts = [
+          { id: 'sig-1', name: '招牌宫保鸡丁饭', desc: '现炒微辣，配时蔬与米饭', price: '0.012', image: '' },
+          { id: 'sig-2', name: '冰镇酸梅汤', desc: '手作熬煮，解辣清爽', price: '0.004', image: '' },
+        ];
+        renderDishEditor();
+        syncDraftsToJson();
+      });
+
+      document.getElementById('shopMenuURI').addEventListener('change', (e) => {
+        try {
+          const parsed = JSON.parse(e.target.value);
+          if (Array.isArray(parsed)) {
+            dishDrafts = parsed.map((item, idx) => ({
+              id: String(item.id || `dish-${idx + 1}`),
+              name: String(item.name || ''),
+              desc: String(item.desc || ''),
+              price: String(item.price || ''),
+              image: String(item.image || ''),
+            }));
+            renderDishEditor();
+          }
+        } catch {}
+      });
+
+      renderDishEditor();
+
       async function loadMerchantProfile() {
         if (!registryContract || !currentAccount) return;
         try {
@@ -428,12 +540,27 @@
             statusEl.textContent = currentMerchantActive ? '营业中' : '已打烊';
             toggleBtn.hidden = false;
             toggleBtn.textContent = currentMerchantActive ? '设为打烊' : '恢复营业';
-            document.getElementById('saveMerchantBtn').textContent = '更新店铺资料';
+            document.getElementById('saveMerchantBtn').textContent = '保存店铺与菜单';
             if (!document.getElementById('shopName').value) document.getElementById('shopName').value = m.name;
             if (!document.getElementById('shopCategory').value) document.getElementById('shopCategory').value = m.category;
             if (!document.getElementById('shopDesc').value) document.getElementById('shopDesc').value = m.description;
             if (!document.getElementById('shopFee').value) document.getElementById('shopFee').value = ethers.formatEther(m.defaultDeliveryFee);
-            if (!document.getElementById('shopMenuURI').value) document.getElementById('shopMenuURI').value = m.menuURI;
+            if (!document.getElementById('shopMenuURI').value) {
+              document.getElementById('shopMenuURI').value = m.menuURI;
+              try {
+                const parsed = JSON.parse(m.menuURI);
+                if (Array.isArray(parsed)) {
+                  dishDrafts = parsed.map((item, idx) => ({
+                    id: String(item.id || `dish-${idx + 1}`),
+                    name: String(item.name || ''),
+                    desc: String(item.desc || ''),
+                    price: String(item.price || ''),
+                    image: String(item.image || ''),
+                  }));
+                  renderDishEditor();
+                }
+              } catch {}
+            }
           } else {
             statusEl.textContent = '未注册';
             toggleBtn.hidden = true;

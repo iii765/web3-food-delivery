@@ -88,6 +88,24 @@
           </div>
         </div>
 
+        <div class="card hidden" id="riderRegistryCard">
+          <div class="card-title">骑手入驻与接单状态 <span class="section-count" id="riderRegistryStatus">未入驻</span></div>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <input class="form-input" id="riderNameInput" placeholder="骑手昵称（例如 阿明）">
+            <select class="form-input" id="riderVehicleSelect">
+              <option value="电动车">电动车</option>
+              <option value="摩托车">摩托车</option>
+              <option value="自行车">自行车</option>
+              <option value="汽车">汽车</option>
+            </select>
+            <input class="form-input" id="riderAreaInput" placeholder="常驻配送片区（例如 望京 / 国贸）">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-sm btn-claim" id="saveRiderBtn">提交入驻</button>
+              <button type="button" class="btn btn-sm btn-outline" id="toggleRiderOnlineBtn" hidden>切换为收工</button>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-title">配送历史 <span class="section-count" id="historyCount"></span></div>
           <div id="historyOrders"><div class="empty-state">本页暂无配送历史</div></div>
@@ -129,6 +147,9 @@
       const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
       let contract;
+      let riderRegistryContract = null;
+      let currentRiderRegistered = false;
+      let currentRiderOnline = false;
       let reputationContract = null;
       let vaultContract = null;
       const decryptedDeliveryCache = new Map();
@@ -166,6 +187,11 @@
           currentAccount = connected.account;
           contract = connected.contract;
           orderUI.bindActions(contract, loadAllOrders);
+          if (orderUI.network.riderRegistryAddress && window.RIDER_REGISTRY_ABI && window.RIDER_REGISTRY_ABI.length > 0) {
+            riderRegistryContract = new ethers.Contract(orderUI.network.riderRegistryAddress, window.RIDER_REGISTRY_ABI, contract.runner);
+            document.getElementById('riderRegistryCard').classList.remove('hidden');
+            await loadRiderProfile();
+          }
           if (orderUI.network.reputationAddress && window.REPUTATION_ABI && window.REPUTATION_ABI.length > 0) {
             reputationContract = new ethers.Contract(orderUI.network.reputationAddress, window.REPUTATION_ABI, contract.runner);
             await loadRiderReputation();
@@ -240,6 +266,61 @@
           if (box) box.innerHTML = `<div class="decrypted-box">地址：${orderUI.note(info.address)} · 电话：${orderUI.note(info.phone)}</div>`;
         } catch (e) { alert('解密失败：' + (e.message || friendlyError(e))); }
       };
+
+      async function loadRiderProfile() {
+        if (!riderRegistryContract || !currentAccount) return;
+        try {
+          const r = await riderRegistryContract.getRider(currentAccount);
+          currentRiderRegistered = Boolean(r.registered);
+          currentRiderOnline = Boolean(r.online);
+          const statusEl = document.getElementById('riderRegistryStatus');
+          const toggleBtn = document.getElementById('toggleRiderOnlineBtn');
+          if (currentRiderRegistered) {
+            statusEl.textContent = currentRiderOnline ? '接单中' : '已收工';
+            toggleBtn.hidden = false;
+            toggleBtn.textContent = currentRiderOnline ? '切换为收工' : '恢复开工';
+            document.getElementById('saveRiderBtn').textContent = '更新骑手资料';
+            if (!document.getElementById('riderNameInput').value) document.getElementById('riderNameInput').value = r.name;
+            if (r.vehicle) document.getElementById('riderVehicleSelect').value = r.vehicle;
+            if (!document.getElementById('riderAreaInput').value) document.getElementById('riderAreaInput').value = r.serviceArea;
+          } else {
+            statusEl.textContent = '未入驻';
+            toggleBtn.hidden = true;
+            document.getElementById('saveRiderBtn').textContent = '提交入驻';
+          }
+        } catch {}
+      }
+
+      document.getElementById('saveRiderBtn').addEventListener('click', async () => {
+        if (!riderRegistryContract) return;
+        const name = document.getElementById('riderNameInput').value.trim();
+        const vehicle = document.getElementById('riderVehicleSelect').value;
+        const area = document.getElementById('riderAreaInput').value.trim();
+        if (!name) return alert('请填写骑手昵称');
+        const btn = document.getElementById('saveRiderBtn');
+        btn.disabled = true;
+        try {
+          const tx = currentRiderRegistered
+            ? await riderRegistryContract.updateRider(name, vehicle, area)
+            : await riderRegistryContract.registerRider(name, vehicle, area);
+          await tx.wait();
+          await loadRiderProfile();
+          alert(`骑手资料已保存，交易：${tx.hash.slice(0, 10)}...`);
+        } catch (e) { alert(friendlyError(e)); }
+        finally { btn.disabled = false; }
+      });
+
+      document.getElementById('toggleRiderOnlineBtn').addEventListener('click', async () => {
+        if (!riderRegistryContract || !currentRiderRegistered) return;
+        const btn = document.getElementById('toggleRiderOnlineBtn');
+        btn.disabled = true;
+        try {
+          const tx = await riderRegistryContract.setRiderOnline(!currentRiderOnline);
+          await tx.wait();
+          await loadRiderProfile();
+        } catch (e) { alert(friendlyError(e)); }
+        finally { btn.disabled = false; }
+      });
 
       async function loadRiderReputation() {
         if (!reputationContract || !currentAccount) return;

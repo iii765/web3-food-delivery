@@ -718,6 +718,20 @@
         };
       }
 
+      function safeImgUrl(url) {
+        const s = String(url ?? '').trim();
+        return /^https?:\/\/.+/i.test(s) ? s : '';
+      }
+
+      function renderDishImg(item, store, className) {
+        const fallback = art.getDishThumb(item, store);
+        const safe = safeImgUrl(item && item.image);
+        if (safe) {
+          return `<img class="${className}" src="${orderUI.note(safe)}" data-fallback="${orderUI.note(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fallback" alt="${orderUI.note(item.name)}" loading="lazy" />`;
+        }
+        return `<img class="${className}" src="${fallback}" alt="${orderUI.note(item.name)}" loading="lazy" />`;
+      }
+
       function renderStores() {
         const cur = activeStore();
         document.getElementById('headerStoreTitle').textContent = cur.name;
@@ -726,12 +740,15 @@
           const ratingText = rating && rating.count > 0
             ? `<div class="s-fee num">${(rating.avgX100 / 100).toFixed(1)} 分 (${rating.count})</div>`
             : `<div class="s-fee num">配送 ${s.deliveryFee} ${currency}</div>`;
+          const thumbHtml = s.isOnChain && s.items[0] && safeImgUrl(s.items[0].image)
+            ? renderDishImg(s.items[0], s, '')
+            : `<img src="${art.getStoreThumb(s)}" alt="${orderUI.note(s.name)}" />`;
           return `
-          <button type="button" class="store-card ${s.id === activeStoreId ? 'active' : ''}" data-store="${s.id}">
-            <img src="${art.getStoreThumb(s)}" alt="${s.name}" />
+          <button type="button" class="store-card ${s.id === activeStoreId ? 'active' : ''}" data-store="${orderUI.note(s.id)}">
+            ${thumbHtml}
             <div class="store-card-info">
-              <div class="s-name">${s.name}</div>
-              <div class="s-tag">${s.tag}</div>
+              <div class="s-name">${orderUI.note(s.name)}</div>
+              <div class="s-tag">${orderUI.note(s.tag)}</div>
               ${ratingText}
             </div>
           </button>
@@ -773,15 +790,15 @@
           const qty = cart.get(item.id) || 0;
           return `
             <div class="menu-row">
-              <img class="menu-thumb" src="${art.getDishThumb(item, store)}" alt="${item.name}" loading="lazy" />
+              ${renderDishImg(item, store, 'menu-thumb')}
               <div class="menu-info">
-                <div class="m-name">${item.name}</div>
-                <div class="m-desc">${item.desc}</div>
+                <div class="m-name">${orderUI.note(item.name)}</div>
+                <div class="m-desc">${orderUI.note(item.desc)}</div>
                 <div class="menu-bottom">
-                  <div class="m-price num">${item.price}<span class="unit">${currency}</span></div>
+                  <div class="m-price num">${orderUI.note(item.price)}<span class="unit">${currency}</span></div>
                   <div class="qty-ctrl">
-                    ${qty > 0 ? `<button type="button" class="qty-btn" data-dec="${item.id}" aria-label="减少 ${item.name}">−</button><span class="qty-num num${bumpedId === item.id ? ' bump' : ''}">${qty}</span>` : ''}
-                    <button type="button" class="qty-btn inc" data-inc="${item.id}" aria-label="添加 ${item.name}">+</button>
+                    ${qty > 0 ? `<button type="button" class="qty-btn" data-dec="${orderUI.note(item.id)}" aria-label="减少 ${orderUI.note(item.name)}">−</button><span class="qty-num num${bumpedId === item.id ? ' bump' : ''}">${qty}</span>` : ''}
+                    <button type="button" class="qty-btn inc" data-inc="${orderUI.note(item.id)}" aria-label="添加 ${orderUI.note(item.name)}">+</button>
                   </div>
                 </div>
               </div>
@@ -815,11 +832,13 @@
         if (orderMode === 'storefront') syncCartToForm();
       });
 
-      async function loadOnChainStores() {
+      async function loadOnChainStores(externalRunner) {
         const regAddr = orderUI.network.registryAddress;
-        if (!regAddr || !window.REGISTRY_ABI || window.REGISTRY_ABI.length === 0 || !contract) return;
+        if (!regAddr || !window.REGISTRY_ABI || window.REGISTRY_ABI.length === 0) return;
+        const runner = externalRunner || (contract && contract.runner);
+        if (!runner) return;
         try {
-          const registry = new ethers.Contract(regAddr, window.REGISTRY_ABI, contract.runner);
+          const registry = new ethers.Contract(regAddr, window.REGISTRY_ABI, runner);
           const addrs = await registry.getActiveMerchants(0, 20);
           if (!addrs.length) return;
           const records = await Promise.all(addrs.map(a => registry.getMerchant(a)));
@@ -830,28 +849,34 @@
               const parsed = JSON.parse(m.menuURI);
               if (Array.isArray(parsed)) {
                 items = parsed.map((item, idx) => ({
-                  id: item.id || `item-${idx}`,
+                  id: String(item.id || `item-${idx}`),
                   name: String(item.name || '未命名菜品'),
                   desc: String(item.desc || ''),
                   price: String(item.price || '0.001'),
+                  image: safeImgUrl(item.image),
                 }));
               }
             } catch {}
             if (items.length > 0) {
               onChain.push({
                 id: `chain-${m.account}`,
-                name: m.name,
-                tag: m.category || '链上入驻商家',
+                name: String(m.name),
+                tag: String(m.category || '链上入驻商家'),
                 deliveryFee: ethers.formatEther(m.defaultDeliveryFee),
                 merchantAddress: m.account,
+                isOnChain: true,
                 items,
               });
             }
           }
           if (onChain.length > 0) {
-            stores = onChain;
-            activeStoreId = stores[0].id;
-            cart.clear();
+            const base = window.WEB3_FOOD_STORES.getStores(orderUI.network.chainId);
+            stores = [...onChain, ...base];
+            if (urlStore && stores.some(s => s.id === urlStore)) {
+              activeStoreId = urlStore;
+            } else if (!stores.some(s => s.id === activeStoreId)) {
+              activeStoreId = stores[0].id;
+            }
             renderStores();
             renderMenu();
             syncCartToForm();
@@ -859,16 +884,32 @@
         } catch {}
       }
 
-      async function loadMerchantRatings() {
-        if (!reputationContract) return;
+      async function loadMerchantRatings(externalContract) {
+        const rep = externalContract || reputationContract;
+        if (!rep) return;
         const unique = [...new Set(stores.map(s => s.merchantAddress))];
         await Promise.all(unique.map(async addr => {
           try {
-            const [avgX100, count] = await reputationContract.getMerchantAverageRating(addr);
+            const [avgX100, count] = await rep.getMerchantAverageRating(addr);
             merchantRatings.set(addr.toLowerCase(), { avgX100: Number(avgX100), count: Number(count) });
           } catch {}
         }));
         renderStores();
+      }
+
+      async function loadPublicCatalog() {
+        const cfg = orderUI.network;
+        if (typeof ethers === 'undefined' || !cfg.rpc) return;
+        const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { batchMaxCount: 1, cacheTimeout: -1 });
+        try {
+          await loadOnChainStores(provider);
+          if (cfg.reputationAddress && window.REPUTATION_ABI && window.REPUTATION_ABI.length > 0) {
+            const rep = new ethers.Contract(cfg.reputationAddress, window.REPUTATION_ABI, provider);
+            await loadMerchantRatings(rep);
+          }
+        } catch {} finally {
+          provider.destroy();
+        }
       }
 
       window.submitOrderReview = async function(orderId, hasRider) {
@@ -889,6 +930,7 @@
       renderStores();
       renderMenu();
       syncCartToForm();
+      loadPublicCatalog();
 
       // -------- PAYMENT TOKENS --------
       const tokenGroup = document.getElementById('paymentTokenGroup');
