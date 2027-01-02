@@ -1,0 +1,154 @@
+// 共享前端 REST API 客户端（支持 Cookie 会话与 Bearer 兜底、XSS 转义、图片上传）
+(function (root) {
+  function esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function safeImgUrl(url) {
+    const s = String(url ?? "").trim();
+    if (!s) return "";
+    if (s.startsWith("/uploads/") && !s.includes("..")) return s;
+    if (/^https?:\/\/.+/i.test(s)) return s;
+    return "";
+  }
+
+  async function request(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    let body = options.body;
+    if (body && typeof body === "object" && !(body instanceof FormData)) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(body);
+    }
+    const resp = await fetch(path, {
+      credentials: "same-origin",
+      ...options,
+      headers,
+      body,
+    });
+    const text = await resp.text();
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { error: text || `HTTP ${resp.status}` };
+    }
+    if (!resp.ok) {
+      const err = new Error(data.error || `请求失败 (${resp.status})`);
+      err.status = resp.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("读取图片失败"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadImage(file) {
+    if (!file) throw new Error("请选择图片文件");
+    if (file.size > 2 * 1024 * 1024) throw new Error("图片大小需在 2MB 以内");
+    const dataUrl = await fileToDataUrl(file);
+    return request("/api/upload", { method: "POST", body: { dataUrl } });
+  }
+
+  function formatOrderTime(ms) {
+    if (!ms) return "--";
+    return new Date(Number(ms)).toLocaleString("zh-CN", {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  const ORDER_STATUS_META = {
+    pending_payment: { label: "待支付", cls: "status-Pending" },
+    pending: { label: "待接单", cls: "status-Pending" },
+    accepted: { label: "已接单 · 待抢单", cls: "status-Accepted" },
+    delivering: { label: "配送中", cls: "status-Delivering" },
+    delivered: { label: "已送达 · 待确认", cls: "status-Delivered" },
+    completed: { label: "已完成", cls: "status-Completed" },
+    cancelled: { label: "已取消", cls: "status-Cancelled" },
+    disputed: { label: "争议中", cls: "status-Disputed" },
+  };
+
+  function statusMeta(status) {
+    return ORDER_STATUS_META[status] || { label: status || "未知", cls: "status-Pending" };
+  }
+
+  const api = {
+    esc,
+    safeImgUrl,
+    request,
+    uploadImage,
+    formatOrderTime,
+    statusMeta,
+    // Auth
+    me: () => request("/api/auth/me"),
+    login: (payload) => request("/api/auth/login", { method: "POST", body: payload }),
+    register: (payload) => request("/api/auth/register", { method: "POST", body: payload }),
+    logout: () => request("/api/auth/logout", { method: "POST" }),
+    updateProfile: (payload) => request("/api/auth/profile", { method: "PATCH", body: payload }),
+    // Stores
+    getStores: (params = {}) => {
+      const qs = new URLSearchParams();
+      if (params.q) qs.set("q", params.q);
+      if (params.category) qs.set("category", params.category);
+      if (params.sort) qs.set("sort", params.sort);
+      const query = qs.toString();
+      return request(`/api/stores${query ? "?" + query : ""}`);
+    },
+    getStoreDetail: (idOrSlug) => request(`/api/stores/${encodeURIComponent(idOrSlug)}`),
+    // Addresses
+    getAddresses: () => request("/api/addresses"),
+    createAddress: (payload) => request("/api/addresses", { method: "POST", body: payload }),
+    updateAddress: (id, payload) => request(`/api/addresses/${id}`, { method: "PATCH", body: payload }),
+    deleteAddress: (id) => request(`/api/addresses/${id}`, { method: "DELETE" }),
+    // Orders
+    createOrder: (payload) => request("/api/orders", { method: "POST", body: payload }),
+    payOrder: (id, payload) => request(`/api/orders/${id}/pay`, { method: "POST", body: payload }),
+    getOrders: (status) => request(`/api/orders${status ? "?status=" + encodeURIComponent(status) : ""}`),
+    getOrder: (id) => request(`/api/orders/${id}`),
+    cancelOrder: (id) => request(`/api/orders/${id}/cancel`, { method: "POST" }),
+    acceptOrder: (id) => request(`/api/orders/${id}/accept`, { method: "POST" }),
+    selfDelivery: (id) => request(`/api/orders/${id}/self-delivery`, { method: "POST" }),
+    claimOrder: (id) => request(`/api/orders/${id}/claim`, { method: "POST" }),
+    deliverOrder: (id) => request(`/api/orders/${id}/deliver`, { method: "POST" }),
+    confirmOrder: (id) => request(`/api/orders/${id}/confirm`, { method: "POST" }),
+    disputeOrder: (id, reason) => request(`/api/orders/${id}/dispute`, { method: "POST", body: { reason } }),
+    reviewOrder: (id, payload) => request(`/api/orders/${id}/review`, { method: "POST", body: payload }),
+    // Merchant
+    getMerchantStore: () => request("/api/merchant/store"),
+    updateMerchantStore: (payload) => request("/api/merchant/store", { method: "PUT", body: payload }),
+    getMerchantDishes: () => request("/api/merchant/dishes"),
+    createDish: (payload) => request("/api/merchant/dishes", { method: "POST", body: payload }),
+    updateDish: (id, payload) => request(`/api/merchant/dishes/${id}`, { method: "PATCH", body: payload }),
+    deleteDish: (id) => request(`/api/merchant/dishes/${id}`, { method: "DELETE" }),
+    // Rider
+    getRiderProfile: () => request("/api/rider/profile"),
+    updateRiderProfile: (payload) => request("/api/rider/profile", { method: "PUT", body: payload }),
+    getRiderPool: () => request("/api/rider/pool"),
+    // Admin
+    getAdminOverview: () => request("/api/admin/overview"),
+    setStoreApproval: (id, approved) =>
+      request(`/api/admin/stores/${id}/approval`, { method: "PATCH", body: { approved } }),
+    setRiderApproval: (id, approved) =>
+      request(`/api/admin/riders/${id}/approval`, { method: "PATCH", body: { approved } }),
+    resolveAdminOrder: (id, payload) =>
+      request(`/api/admin/orders/${id}/resolve`, { method: "POST", body: payload }),
+  };
+
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.WEB3_FOOD_API = api;
+})(typeof window !== "undefined" ? window : globalThis);

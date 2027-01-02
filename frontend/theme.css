@@ -537,6 +537,15 @@ a.brand-home:hover {
   scrollbar-width: none;
 }
 
+@media (max-width: 420px) {
+  .filter-tabs {
+    gap: 12px;
+  }
+  .filter-tab {
+    font-size: 13px;
+  }
+}
+
 .filter-tabs::-webkit-scrollbar {
   display: none;
 }
@@ -2275,4 +2284,474 @@ dialog#ruling input {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ====== v4 商业化全栈（账号 / 地址 / 3栏底导 / 支付方式 / 商家上传） ====== */
+.bottom-nav.nav-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.footer-portals {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 20px 12px 8px;
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.footer-portals a {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.footer-portals a:hover {
+  color: var(--brand);
+}
+
+.account-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 11px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.account-pill:hover {
+  background: #FFFFFF;
+}
+
+.account-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 登录注册居中卡片 */
+.auth-wrap {
+  max-width: 440px;
+  margin: 24px auto;
+  padding: 0 12px;
+}
+
+.auth-card {
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  padding: 22px 20px;
+  box-shadow: var(--shadow-card);
+  border: 1px solid rgba(0, 0, 0, 0.04);
+}
+
+.auth-card h2 {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.auth-sub {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 16px;
+}
+
+.demo-creds-box {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg-warm);
+  border: 1px dashed var(--brand-border);
+  font-size: 12.5px;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 地址簿卡片 */
+.addr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.addr-item {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  padding: 11px 12px;
+  background: var(--surface);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+
+.addr-item.selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.addr-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.addr-line {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.addr-contact {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.addr-label-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--brand);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  padding: 0 6px;
+  border-radius: 4px;
+  margin-right: 6px;
+}
+
+.addr-label-tag.default {
+  color: #FFFFFF;
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
+/* 支付方式卡片 */
+.pay-mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pay-mode-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+
+.pay-mode-option.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.pay-mode-option input[type="radio"] {
+  accent-color: var(--brand);
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.pay-mode-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pay-mode-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* 工作台分段标签 */
+.wb-tabs {
+  display: flex;
+  gap: 6px;
+  background: var(--surface);
+  padding: 5px;
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-card);
+  margin-bottom: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.wb-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.wb-tab {
+  flex: 1;
+  min-width: 84px;
+  min-height: 38px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 0 12px;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.wb-tab.active {
+  background: var(--brand-grad);
+  color: #FFFFFF;
+}
+
+/* 菜品售罄状态 */
+.menu-row.sold-out .menu-thumb,
+.menu-row.sold-out .m-name,
+.menu-row.sold-out .m-price {
+  opacity: 0.5;
+  filter: grayscale(0.7);
+}
+
+.sold-out-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-muted);
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+}
+
+/* 商家菜品管理列表 */
+.dish-manage-item {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-sub);
+  align-items: center;
+}
+
+.dish-manage-thumb {
+  width: 68px;
+  height: 68px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--bg-warm);
+}
+
+.dish-manage-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.dish-manage-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dish-manage-meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.dish-manage-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.upload-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.upload-preview {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-warm);
+}
+
+/* 评分星级按钮 */
+.star-picker {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.star-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.star-btn.active {
+  color: #FF8A00;
+  border-color: #FFD0B8;
+  background: var(--brand-soft);
+}
+
+/* 订单卡片（用户端） */
+.order-card-v4 {
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  padding: 14px;
+  box-shadow: var(--shadow-card);
+  border: 1px solid rgba(0, 0, 0, 0.04);
+  margin-bottom: 10px;
+}
+
+.order-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.order-store-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.order-items-brief {
+  padding: 10px 0;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.order-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.mine-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--brand-grad);
+  color: #FFFFFF;
+  border-radius: var(--r-lg);
+  padding: 18px 16px;
+  margin-bottom: 12px;
+}
+
+.mine-avatar-lg {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+  color: #FFFFFF;
+  font-size: 20px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mine-grid-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mine-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px;
+  border-radius: var(--r-md);
+  background: var(--surface-sub);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.mine-tile:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+
+/* 骑手开关条 */
+.rider-online-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  padding: 12px 16px;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 12px;
+}
+
+.rider-online-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted-2);
+  display: inline-block;
+  margin-right: 6px;
+}
+
+.rider-online-dot.on {
+  background: var(--success);
+  box-shadow: 0 0 0 4px rgba(18, 161, 80, 0.14);
 }

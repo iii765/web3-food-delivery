@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>热食直达 · 链上托管外卖</title>
+  <title>热食直达 · 附近外卖</title>
   <link rel="stylesheet" href="./theme.css">
   <script src="./ethers.umd.min.js"></script>
   <script src="./config.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./stores.js"></script>
   <script src="./food-art.js"></script>
+  <script src="./api-client.js"></script>
 </head>
 <body class="role-home">
   <!-- 顶部暖色品牌区 -->
@@ -17,26 +18,23 @@
     <div class="brand-header-inner">
       <div class="brand-header-row">
         <div class="loc-group">
-          <button type="button" class="loc-pill" id="openWalletSheetTop" aria-label="查看配送网络与钱包入口">
+          <button type="button" class="loc-pill" id="openAddressBtn" aria-label="选择收货地址">
             <span id="pinIcon"></span>
-            <span id="locationText">热食直达 · 当前位置</span>
+            <span id="locationText">热食直达 · 望京SOHO</span>
             <span id="chevIcon"></span>
           </button>
         </div>
 
         <nav class="top-nav" aria-label="主导航">
-          <a class="active" href="index.html?chain=10143" data-chain-link>外卖首页</a>
-          <a href="customer.html?chain=10143" data-chain-link>选店点餐</a>
-          <a href="merchant.html?chain=10143" data-chain-link>商家端</a>
-          <a href="rider.html?chain=10143" data-chain-link>骑手端</a>
-          <a href="admin.html?chain=10143" data-chain-link>平台管理</a>
+          <a class="active" href="index.html">外卖首页</a>
+          <a href="customer.html?tab=orders">我的订单</a>
+          <a href="customer.html?tab=mine">个人中心</a>
         </nav>
 
         <div class="wallet-section">
-          <button type="button" class="wallet-pill" id="walletPillBtn" aria-label="钱包与网络">
-            <span class="net-dot" id="netDot"></span>
-            <span id="walletIcon"></span>
-            <span id="walletPillLabel">Monad</span>
+          <button type="button" class="account-pill" id="accountPillBtn" aria-label="账号登录或个人中心">
+            <span class="account-avatar" id="accountAvatar">?</span>
+            <span id="accountPillLabel">登录 / 注册</span>
           </button>
         </div>
       </div>
@@ -49,13 +47,13 @@
         <button type="submit" class="search-submit">搜索</button>
       </form>
 
-      <!-- 真实菜品热搜词 -->
+      <!-- 热门搜索词 -->
       <div class="hot-search-row" id="hotSearchRow" aria-label="热门搜索"></div>
     </div>
   </header>
 
   <main class="page-shell">
-    <!-- 单行高频分类入口（真实业务分类） -->
+    <!-- 单行高频分类入口 -->
     <section class="category-card" aria-label="美食分类">
       <div class="category-row" id="categoryRow"></div>
     </section>
@@ -65,70 +63,106 @@
       <div class="filter-inner">
         <div class="filter-tabs" role="tablist" aria-label="商家排序">
           <button type="button" class="filter-tab active" data-sort="default">综合推荐</button>
+          <button type="button" class="filter-tab" data-sort="rating">评分最高</button>
+          <button type="button" class="filter-tab" data-sort="sales">销量最高</button>
           <button type="button" class="filter-tab" data-sort="fee">低配送费</button>
-          <button type="button" class="filter-tab" data-sort="price">起步价低</button>
         </div>
-        <span class="filter-count" id="feedCount">共 3 家门店</span>
+        <span class="filter-count" id="feedCount">加载中…</span>
       </div>
     </div>
 
-    <!-- 真实商家信息流 -->
+    <!-- 商家信息流 -->
     <section class="merchant-feed" id="merchantFeed" aria-label="附近门店"></section>
+
+    <!-- 底部弱入口：独立商家/骑手/管理端 -->
+    <footer class="footer-portals" aria-label="合作与管理入口">
+      <a href="merchant.html">商家入驻与工作台</a>
+      <span>·</span>
+      <a href="rider.html">骑手接单工作台</a>
+      <span>·</span>
+      <a href="admin.html">平台管理后台</a>
+      <span>·</span>
+      <button type="button" id="openContractInfoBtn" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;padding:0">支付保障说明</button>
+    </footer>
   </main>
 
-  <!-- 移动端底部导航 -->
-  <nav class="bottom-nav" aria-label="底部导航">
-    <a class="nav-link active" href="index.html?chain=10143" data-chain-link>
+  <!-- 移动端底部导航（严格 3 项，纯用户端体验） -->
+  <nav class="bottom-nav nav-3" aria-label="底部导航">
+    <a class="nav-link active" href="index.html">
       <span id="navHomeIcon"></span>外卖
     </a>
-    <a class="nav-link" href="customer.html?chain=10143" data-chain-link>
-      <span id="navOrderIcon"></span>点餐
+    <a class="nav-link" href="customer.html?tab=orders">
+      <span id="navOrderIcon"></span>订单
     </a>
-    <a class="nav-link" href="merchant.html?chain=10143" data-chain-link>
-      <span id="navMerchantIcon"></span>商家
-    </a>
-    <a class="nav-link" href="rider.html?chain=10143" data-chain-link>
-      <span id="navRiderIcon"></span>骑手
+    <a class="nav-link" href="customer.html?tab=mine">
+      <span id="navMineIcon"></span>我的
     </a>
   </nav>
 
-  <!-- 钱包 / 网络 / 角色入口底部弹层 -->
-  <div class="sheet-backdrop center-desktop hidden" id="walletSheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="walletSheetTitle">
-    <div class="bottom-sheet" id="walletSheet">
+  <!-- 支付保障与网络说明弹层 -->
+  <div class="sheet-backdrop center-desktop hidden" id="infoSheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="infoSheetTitle">
+    <div class="bottom-sheet">
       <div class="sheet-header">
-        <span class="sheet-title" id="walletSheetTitle">网络与工作台入口</span>
-        <button type="button" class="sheet-close" id="closeWalletSheet" aria-label="关闭"></button>
+        <span class="sheet-title" id="infoSheetTitle">支付保障与网络</span>
+        <button type="button" class="sheet-close" id="closeInfoSheet" aria-label="关闭"></button>
       </div>
-
+      <div style="font-size:13px;color:var(--text-2);line-height:1.6;margin-bottom:12px">
+        本店支持两种结算方式：<strong>本地演示直付</strong>（适合快速体验完整点餐/接单/配送/评价流程）与 <strong>Web3 托管支付</strong>（资金锁定在智能合约，确认收货后自动按 90% / 10% 分账结算）。
+      </div>
       <div class="form-group">
-        <div class="form-label">当前网络</div>
+        <div class="form-label">当前默认结算网络</div>
         <div class="mode-tabs" style="margin-bottom:0">
           <button type="button" class="mode-tab" data-chain="10143">Monad Testnet (10143)</button>
           <button type="button" class="mode-tab" data-chain="31337">Hardhat Local (31337)</button>
         </div>
       </div>
-
-      <div class="form-group">
-        <div class="form-label">切换使用端</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-          <a class="btn btn-outline btn-sm" data-chain-link href="customer.html?chain=10143">选店点餐</a>
-          <a class="btn btn-ghost btn-sm" data-chain-link href="merchant.html?chain=10143">商家接单</a>
-          <a class="btn btn-ghost btn-sm" data-chain-link href="rider.html?chain=10143">骑手配送</a>
-          <a class="btn btn-ghost btn-sm" data-chain-link href="admin.html?chain=10143">平台管理</a>
-        </div>
-      </div>
-
       <details class="chain-record">
-        <summary>交易保障与链上合约信息（OrderContract v3）</summary>
+        <summary>链上合约详情（OrderContract v3）</summary>
         <div class="chain-kv" id="sheetContractsInfo"></div>
       </details>
+    </div>
+  </div>
+
+  <!-- 快捷登录/注册弹层 -->
+  <div class="sheet-backdrop center-desktop hidden" id="authSheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="authSheetTitle">
+    <div class="bottom-sheet">
+      <div class="sheet-header">
+        <span class="sheet-title" id="authSheetTitle">登录 / 注册顾客账号</span>
+        <button type="button" class="sheet-close" id="closeAuthSheet" aria-label="关闭"></button>
+      </div>
+      <div class="mode-tabs" style="margin-bottom:14px">
+        <button type="button" class="mode-tab active" id="authTabLogin">账号登录</button>
+        <button type="button" class="mode-tab" id="authTabRegister">免费注册</button>
+      </div>
+      <form id="authForm">
+        <div class="form-group">
+          <label class="form-label" for="authUsername">账号</label>
+          <input class="form-input" id="authUsername" placeholder="3-32 位字母数字" autocomplete="username" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="authPassword">密码</label>
+          <input class="form-input" id="authPassword" type="password" placeholder="至少 6 位" autocomplete="current-password" required />
+        </div>
+        <div class="form-group hidden" id="authDisplayNameGroup">
+          <label class="form-label" for="authDisplayName">昵称</label>
+          <input class="form-input" id="authDisplayName" placeholder="例如：小王" />
+        </div>
+        <div id="authError" class="hidden" style="color:var(--danger);font-size:12.5px;margin-bottom:10px"></div>
+        <button type="submit" class="btn btn-primary" id="authSubmitBtn">立即登录</button>
+      </form>
+      <div class="demo-creds-box">
+        <span>演示顾客：<code>user1</code> / <code>123456</code></span>
+        <button type="button" class="btn btn-sm btn-outline" id="fillDemoUserBtn">一键填入</button>
+      </div>
     </div>
   </div>
 
   <script>
     (function () {
       'use strict';
+      const api = window.WEB3_FOOD_API;
       const art = window.WEB3_FOOD_ART;
+      const esc = api.esc;
       const networks = window.WEB3_FOOD_CONFIG.networks;
       const isLocal = !location.hostname || location.hostname === '127.0.0.1' || location.hostname === 'localhost';
       const queryChain = new URLSearchParams(location.search).get('chain');
@@ -136,47 +170,23 @@
       let activeCat = 'all';
       let activeSort = 'default';
       let keyword = '';
-      let onChainStores = [];
-      let merchantRatings = new Map();
-      let loadToken = 0;
+      let currentUser = null;
+      let storeList = [];
+      let authMode = 'login';
+      let usingStaticFallback = false;
 
-      function esc(val) {
-        return String(val ?? '')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
-      }
-
-      function safeImgUrl(url) {
-        const s = String(url ?? '').trim();
-        return /^https?:\/\/.+/i.test(s) ? s : '';
-      }
-
-      function dishThumbTag(item, store, className) {
-        const fallback = art.getDishThumb(item, store);
-        const safe = safeImgUrl(item && item.image);
-        const cls = className ? ` class="${className}"` : '';
-        if (safe) {
-          return `<img${cls} src="${esc(safe)}" data-fallback="${esc(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fallback" alt="${esc(item.name)}" loading="lazy" />`;
-        }
-        return `<img${cls} src="${fallback}" alt="${esc(item.name)}" loading="lazy" />`;
-      }
-
-      // 注入线性图标
+      // 图标
       document.getElementById('pinIcon').innerHTML = art.icon('pin', 17);
       document.getElementById('chevIcon').innerHTML = art.icon('chevronDown', 15);
-      document.getElementById('walletIcon').innerHTML = art.icon('wallet', 15);
       document.getElementById('searchIcon').innerHTML = art.icon('search', 17);
       document.getElementById('searchClearBtn').innerHTML = art.icon('close', 14);
-      document.getElementById('closeWalletSheet').innerHTML = art.icon('close', 18);
+      document.getElementById('closeInfoSheet').innerHTML = art.icon('close', 18);
+      document.getElementById('closeAuthSheet').innerHTML = art.icon('close', 18);
       document.getElementById('navHomeIcon').innerHTML = art.icon('home', 20);
       document.getElementById('navOrderIcon').innerHTML = art.icon('orders', 20);
-      document.getElementById('navMerchantIcon').innerHTML = art.icon('store', 20);
-      document.getElementById('navRiderIcon').innerHTML = art.icon('rider', 20);
+      document.getElementById('navMineIcon').innerHTML = art.icon('user', 20);
 
-      // 分类入口（与 stores.js 真实业务分类一致）
+      // 分类入口
       const CATEGORIES = [
         { key: 'all', label: '全部美食' },
         { key: 'sichuan', label: '川菜盖饭' },
@@ -190,172 +200,199 @@
         </button>
       `).join('');
 
-      // 热门搜索（全部取自真实菜品名称）
       const HOT_WORDS = ['宫保鸡丁', '芝士牛肉堡', '伯爵鲜奶茶', '黑松露薯条'];
       document.getElementById('hotSearchRow').innerHTML = HOT_WORDS.map(w =>
         `<button type="button" class="hot-tag" data-hot="${w}">${w}</button>`
       ).join('');
 
-      function minPriceOf(store) {
-        const vals = store.items.map(i => Number(i.price)).filter(n => !Number.isNaN(n));
-        return vals.length ? Math.min(...vals) : 0;
+      function thumbTag(item, store, className) {
+        const fallback = art.getDishThumb(
+          { id: item.slug || item.id, name: item.name },
+          { id: store.slug || store.id, name: store.name }
+        );
+        const imgUrl = api.safeImgUrl(item.imageUrl || item.image);
+        const cls = className ? ` class="${className}"` : '';
+        if (imgUrl) {
+          return `<img${cls} src="${esc(imgUrl)}" data-fallback="${esc(fallback)}" onerror="this.onerror=null;this.src=this.dataset.fallback" alt="${esc(item.name)}" loading="lazy" />`;
+        }
+        return `<img${cls} src="${fallback}" alt="${esc(item.name)}" loading="lazy" />`;
       }
 
       function renderFeed() {
         const cfg = networks[activeChain];
         const currency = cfg.currency;
-        const baseStores = window.WEB3_FOOD_STORES.getStores(activeChain);
-        let list = [...onChainStores, ...baseStores];
-
-        if (activeCat !== 'all') {
-          list = list.filter(s => art.storeCategoryKey(s) === activeCat);
-        }
-        const q = keyword.trim().toLowerCase();
-        if (q) {
-          list = list.filter(s =>
-            s.name.toLowerCase().includes(q) ||
-            s.tag.toLowerCase().includes(q) ||
-            s.items.some(i => i.name.toLowerCase().includes(q) || (i.desc || '').toLowerCase().includes(q))
-          );
-        }
-        if (activeSort === 'fee') {
-          list = [...list].sort((a, b) => Number(a.deliveryFee) - Number(b.deliveryFee));
-        } else if (activeSort === 'price') {
-          list = [...list].sort((a, b) => minPriceOf(a) - minPriceOf(b));
-        }
-
-        document.getElementById('feedCount').textContent = `共 ${list.length} 家门店`;
+        document.getElementById('feedCount').textContent = `共 ${storeList.length} 家门店`;
         const feed = document.getElementById('merchantFeed');
-        if (list.length === 0) {
+
+        if (storeList.length === 0) {
           feed.innerHTML = `
             <div class="empty-state" style="grid-column:1/-1">
               <div style="font-weight:700;color:var(--text);margin-bottom:4px">未找到匹配门店</div>
               <div style="margin-bottom:10px">试试调整关键词或切换分类查看全部菜品</div>
               <button type="button" class="btn btn-outline btn-sm" id="resetFilterBtn">清除筛选</button>
-            </div>
-          `;
+            </div>`;
           document.getElementById('resetFilterBtn').onclick = () => {
             activeCat = 'all';
             keyword = '';
             document.getElementById('searchInput').value = '';
             document.getElementById('searchClearBtn').classList.add('hidden');
             syncCategoryUI();
-            renderFeed();
+            loadStores();
           };
           return;
         }
 
-        feed.innerHTML = list.map(store => {
-          const minPrice = minPriceOf(store);
-          const preview = store.items.slice(0, 3);
-          const rating = merchantRatings.get(String(store.merchantAddress || '').toLowerCase());
-          const ratingHtml = rating && rating.count > 0
-            ? `<span class="merchant-rating num">${art.icon('star', 12)} ${(rating.avgX100 / 100).toFixed(1)} (${rating.count})</span><span>·</span>`
+        feed.innerHTML = storeList.map(store => {
+          const preview = store.previewDishes || (store.items || []).slice(0, 3);
+          const minPrice = store.minDishPrice !== undefined ? store.minDishPrice : (preview[0] ? preview[0].price : '0');
+          const ratingHtml = store.ratingCount > 0 && store.avgRating
+            ? `<span class="merchant-rating num">${art.icon('star', 12)} ${Number(store.avgRating).toFixed(1)} (${store.ratingCount})</span><span>·</span>`
+            : `<span style="color:var(--muted-2)">暂无评分</span><span>·</span>`;
+          const salesHtml = Number(store.totalSales || 0) > 0
+            ? `<span class="num">已售 ${store.totalSales}</span><span>·</span>`
             : '';
-          const storeThumb = store.isOnChain && preview[0] && safeImgUrl(preview[0].image)
-            ? dishThumbTag(preview[0], store, 'merchant-thumb')
-            : `<img class="merchant-thumb" src="${art.getStoreThumb(store)}" alt="${esc(store.name)}" loading="lazy" />`;
-          const badgeLabel = store.isOnChain ? '链上入驻' : '托管保障';
+          const coverUrl = api.safeImgUrl(store.coverImage);
+          const storeFallback = art.getStoreThumb({ id: store.slug || store.id, name: store.name });
+          const storeThumb = coverUrl
+            ? `<img class="merchant-thumb" src="${esc(coverUrl)}" data-fallback="${esc(storeFallback)}" onerror="this.onerror=null;this.src=this.dataset.fallback" alt="${esc(store.name)}" loading="lazy" />`
+            : (preview[0] && api.safeImgUrl(preview[0].imageUrl || preview[0].image)
+              ? thumbTag(preview[0], store, 'merchant-thumb')
+              : `<img class="merchant-thumb" src="${storeFallback}" alt="${esc(store.name)}" loading="lazy" />`);
+          const targetId = store.slug || store.id;
           return `
-            <a class="merchant-card" href="customer.html?chain=${activeChain}&store=${encodeURIComponent(store.id)}">
+            <a class="merchant-card" href="customer.html?store=${encodeURIComponent(targetId)}&chain=${activeChain}">
               ${storeThumb}
               <div class="merchant-body">
                 <div class="merchant-title-row">
                   <div class="merchant-name">${esc(store.name)}</div>
-                  <span class="merchant-badge-tag">${badgeLabel}</span>
+                  <span class="merchant-badge-tag">营业中</span>
                 </div>
                 <div class="merchant-meta">
                   ${ratingHtml}
-                  <span>${esc(store.tag)}</span>
-                  <span>·</span>
-                  <span class="num">${store.items.length} 道菜品</span>
+                  ${salesHtml}
+                  <span>${esc(store.tag || '优质门店')}</span>
                 </div>
                 <div class="merchant-fees num">
                   <span>起步 <strong>${esc(minPrice)} ${currency}</strong></span>
                   <span>配送 <strong>${esc(store.deliveryFee)} ${currency}</strong></span>
+                  <span style="color:var(--muted-2)">${preview.length > 0 ? `${store.dishCount || preview.length} 道菜` : '暂未上架菜品'}</span>
                 </div>
                 <div class="merchant-tags">
-                  <span class="promo-tag">先托管后结算</span>
-                  <span class="info-tag">支持隐私地址</span>
+                  <span class="promo-tag">支持托管支付</span>
+                  <span class="info-tag">送达再结算</span>
                 </div>
+                ${preview.length > 0 ? `
                 <div class="merchant-dishes-preview">
                   ${preview.map(item => `
                     <div class="mini-dish">
-                      ${dishThumbTag(item, store, '')}
+                      ${thumbTag(item, store, '')}
                       <span class="mini-dish-name">${esc(item.name)}</span>
                       <span class="mini-dish-price num">${esc(item.price)}<span style="font-size:10px;font-weight:600"> ${currency}</span></span>
                     </div>
                   `).join('')}
-                </div>
+                </div>` : ''}
               </div>
-            </a>
-          `;
+            </a>`;
         }).join('');
       }
 
-      async function loadPublicChainData() {
-        const currentToken = ++loadToken;
-        onChainStores = [];
-        merchantRatings = new Map();
+      async function loadStaticFallback() {
+        usingStaticFallback = true;
+        const base = window.WEB3_FOOD_STORES.getStores(activeChain).map(s => ({
+          ...s,
+          slug: s.id,
+          dishCount: s.items.length,
+          minDishPrice: String(Math.min(...s.items.map(i => Number(i.price)))),
+          totalSales: 0,
+          ratingCount: 0,
+          avgRating: null,
+          previewDishes: s.items.slice(0, 3),
+        }));
         const cfg = networks[activeChain];
-        if (typeof ethers === 'undefined' || !cfg.rpc) return;
-        const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { batchMaxCount: 1, cacheTimeout: -1 });
-        try {
-          if (cfg.registryAddress && window.REGISTRY_ABI && window.REGISTRY_ABI.length > 0) {
+        let onChain = [];
+        if (typeof ethers !== 'undefined' && cfg.rpc && cfg.registryAddress && window.REGISTRY_ABI?.length) {
+          const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { batchMaxCount: 1, cacheTimeout: -1 });
+          try {
             const registry = new ethers.Contract(cfg.registryAddress, window.REGISTRY_ABI, provider);
             const addrs = await registry.getActiveMerchants(0, 20);
             const records = await Promise.all(addrs.map(a => registry.getMerchant(a)));
-            const loaded = [];
             for (const m of records) {
-              let items = [];
               try {
                 const parsed = JSON.parse(m.menuURI);
-                if (Array.isArray(parsed)) {
-                  items = parsed.map((item, idx) => ({
-                    id: String(item.id || `item-${idx}`),
-                    name: String(item.name || '未命名菜品'),
-                    desc: String(item.desc || ''),
-                    price: String(item.price || '0.001'),
-                    image: safeImgUrl(item.image),
-                  }));
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                  onChain.push({
+                    id: `chain-${m.account}`,
+                    slug: `chain-${m.account}`,
+                    name: String(m.name),
+                    category: art.storeCategoryKey({ name: m.name, tag: m.category }),
+                    tag: String(m.category || '链上门店'),
+                    deliveryFee: ethers.formatEther(m.defaultDeliveryFee),
+                    dishCount: parsed.length,
+                    minDishPrice: String(Math.min(...parsed.map(i => Number(i.price || 0)))),
+                    previewDishes: parsed.slice(0, 3),
+                    items: parsed,
+                  });
                 }
               } catch {}
-              if (items.length > 0) {
-                loaded.push({
-                  id: `chain-${m.account}`,
-                  name: String(m.name),
-                  tag: String(m.category || '链上入驻商家'),
-                  deliveryFee: ethers.formatEther(m.defaultDeliveryFee),
-                  merchantAddress: m.account,
-                  isOnChain: true,
-                  items,
-                });
-              }
             }
-            if (currentToken !== loadToken) return;
-            onChainStores = loaded;
+          } catch {} finally {
+            provider.destroy();
           }
+        }
+        let list = [...onChain, ...base];
+        if (activeCat !== 'all') list = list.filter(s => art.storeCategoryKey(s) === activeCat);
+        const q = keyword.trim().toLowerCase();
+        if (q) {
+          list = list.filter(s =>
+            s.name.toLowerCase().includes(q) ||
+            (s.tag || '').toLowerCase().includes(q) ||
+            (s.items || []).some(i => i.name.toLowerCase().includes(q))
+          );
+        }
+        if (activeSort === 'fee') list.sort((a, b) => Number(a.deliveryFee) - Number(b.deliveryFee));
+        if (activeSort === 'price') list.sort((a, b) => Number(a.minDishPrice) - Number(b.minDishPrice));
+        storeList = list;
+        renderFeed();
+      }
 
-          if (cfg.reputationAddress && window.REPUTATION_ABI && window.REPUTATION_ABI.length > 0) {
-            const rep = new ethers.Contract(cfg.reputationAddress, window.REPUTATION_ABI, provider);
-            const allMerchants = [...new Set([...onChainStores, ...window.WEB3_FOOD_STORES.getStores(activeChain)].map(s => s.merchantAddress))];
-            const nextRatings = new Map();
-            await Promise.all(allMerchants.map(async addr => {
-              try {
-                const [avgX100, count] = await rep.getMerchantAverageRating(addr);
-                if (Number(count) > 0) {
-                  nextRatings.set(addr.toLowerCase(), { avgX100: Number(avgX100), count: Number(count) });
-                }
-              } catch {}
-            }));
-            if (currentToken !== loadToken) return;
-            merchantRatings = nextRatings;
-          }
+      async function loadStores() {
+        try {
+          const data = await api.getStores({ q: keyword.trim(), category: activeCat, sort: activeSort });
+          usingStaticFallback = false;
+          storeList = data.stores || [];
           renderFeed();
         } catch {
-          // 公共 RPC 不可达时静默回退至本地示例门店，不阻塞首页浏览
-        } finally {
-          provider.destroy();
+          await loadStaticFallback();
+        }
+      }
+
+      function syncAccountUI() {
+        const avatar = document.getElementById('accountAvatar');
+        const label = document.getElementById('accountPillLabel');
+        if (currentUser) {
+          avatar.textContent = (currentUser.displayName || currentUser.username || '我').slice(0, 1);
+          label.textContent = currentUser.displayName || currentUser.username;
+        } else {
+          avatar.textContent = '?';
+          label.textContent = '登录 / 注册';
+        }
+      }
+
+      async function loadMe() {
+        try {
+          const res = await api.me();
+          currentUser = res.user || null;
+          syncAccountUI();
+          if (currentUser) {
+            const addrRes = await api.getAddresses();
+            const def = (addrRes.addresses || [])[0];
+            if (def) {
+              document.getElementById('locationText').textContent = def.addressLine.slice(0, 12) + (def.addressLine.length > 12 ? '…' : '');
+            }
+          }
+        } catch {
+          currentUser = null;
+          syncAccountUI();
         }
       }
 
@@ -365,27 +402,15 @@
         });
       }
 
-      function syncNetworkUI() {
+      function syncContractsInfo() {
         const cfg = networks[activeChain];
-        const isMonad = activeChain === '10143';
-        document.getElementById('walletPillLabel').textContent = isMonad ? 'Monad' : 'Local';
-        document.getElementById('locationText').textContent = isMonad ? '热食直达 · Monad 测试网' : '热食直达 · 本地联调';
-        document.getElementById('netDot').classList.toggle('local', !isMonad);
-
-        document.querySelectorAll('#walletSheet [data-chain]').forEach(btn => {
+        document.querySelectorAll('#infoSheetBackdrop [data-chain]').forEach(btn => {
           btn.classList.toggle('active', btn.dataset.chain === activeChain);
         });
-        document.querySelectorAll('[data-chain-link]').forEach(link => {
-          const path = link.getAttribute('href').split('?')[0];
-          link.setAttribute('href', `${path}?chain=${activeChain}`);
-        });
-
         const fmtAddr = (addr) => {
           if (!addr) return '未配置';
           const short = `${addr.slice(0, 8)}…${addr.slice(-6)}`;
-          return cfg.explorer
-            ? `<a href="${cfg.explorer}/address/${addr}" target="_blank" rel="noopener">${short}</a>`
-            : short;
+          return cfg.explorer ? `<a href="${cfg.explorer}/address/${addr}" target="_blank" rel="noopener">${short}</a>` : short;
         };
         document.getElementById('sheetContractsInfo').innerHTML = `
           <div>网络：${cfg.name} (${cfg.chainId}) · ${cfg.currency}</div>
@@ -398,31 +423,30 @@
         `;
       }
 
-      // 分类点击
+      // 分类 & 排序
       document.querySelectorAll('.cat-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           activeCat = btn.dataset.cat;
           syncCategoryUI();
-          renderFeed();
+          loadStores();
         });
       });
 
-      // 排序点击
       document.querySelectorAll('.filter-tab').forEach(btn => {
         btn.addEventListener('click', () => {
           activeSort = btn.dataset.sort;
           document.querySelectorAll('.filter-tab').forEach(b => b.classList.toggle('active', b === btn));
-          renderFeed();
+          loadStores();
         });
       });
 
-      // 搜索与热搜
+      // 搜索
       const searchInput = document.getElementById('searchInput');
       const searchClearBtn = document.getElementById('searchClearBtn');
       function applySearch(val) {
         keyword = val;
         searchClearBtn.classList.toggle('hidden', !val);
-        renderFeed();
+        loadStores();
       }
       searchInput.addEventListener('input', () => applySearch(searchInput.value));
       document.getElementById('searchForm').addEventListener('submit', (e) => {
@@ -441,41 +465,84 @@
         });
       });
 
-      // 弹层开合（支持 Esc 关闭）
-      const sheetBackdrop = document.getElementById('walletSheetBackdrop');
-      function openSheet() {
-        sheetBackdrop.classList.remove('hidden');
-        document.getElementById('closeWalletSheet').focus();
-      }
-      function closeSheet() {
-        sheetBackdrop.classList.add('hidden');
-      }
-      document.getElementById('walletPillBtn').addEventListener('click', openSheet);
-      document.getElementById('openWalletSheetTop').addEventListener('click', openSheet);
-      document.getElementById('closeWalletSheet').addEventListener('click', closeSheet);
-      sheetBackdrop.addEventListener('click', (e) => {
-        if (e.target === sheetBackdrop) closeSheet();
-      });
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && !sheetBackdrop.classList.contains('hidden')) closeSheet();
-      });
-
-      // 切换网络
-      document.querySelectorAll('#walletSheet [data-chain]').forEach(btn => {
-        btn.addEventListener('click', () => {
+      // 弹层：支付保障说明
+      const infoBackdrop = document.getElementById('infoSheetBackdrop');
+      document.getElementById('openContractInfoBtn').onclick = () => infoBackdrop.classList.remove('hidden');
+      document.getElementById('closeInfoSheet').onclick = () => infoBackdrop.classList.add('hidden');
+      infoBackdrop.onclick = (e) => { if (e.target === infoBackdrop) infoBackdrop.classList.add('hidden'); };
+      document.querySelectorAll('#infoSheetBackdrop [data-chain]').forEach(btn => {
+        btn.onclick = () => {
           activeChain = btn.dataset.chain;
-          const url = new URL(location.href);
-          url.searchParams.set('chain', activeChain);
-          history.replaceState(null, '', url.toString());
-          syncNetworkUI();
-          renderFeed();
-          loadPublicChainData();
-        });
+          syncContractsInfo();
+          if (usingStaticFallback) loadStores();
+          else renderFeed();
+        };
       });
 
-      syncNetworkUI();
-      renderFeed();
-      loadPublicChainData();
+      // 弹层：快捷登录/注册
+      const authBackdrop = document.getElementById('authSheetBackdrop');
+      function openAuthSheet() {
+        document.getElementById('authError').classList.add('hidden');
+        authBackdrop.classList.remove('hidden');
+      }
+      function closeAuthSheet() { authBackdrop.classList.add('hidden'); }
+      document.getElementById('accountPillBtn').onclick = () => {
+        if (currentUser) location.href = 'customer.html?tab=mine';
+        else openAuthSheet();
+      };
+      document.getElementById('openAddressBtn').onclick = () => {
+        if (currentUser) location.href = 'customer.html?tab=mine';
+        else openAuthSheet();
+      };
+      document.getElementById('closeAuthSheet').onclick = closeAuthSheet;
+      authBackdrop.onclick = (e) => { if (e.target === authBackdrop) closeAuthSheet(); };
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          infoBackdrop.classList.add('hidden');
+          authBackdrop.classList.add('hidden');
+        }
+      });
+
+      function setAuthMode(mode) {
+        authMode = mode;
+        const isReg = mode === 'register';
+        document.getElementById('authTabLogin').classList.toggle('active', !isReg);
+        document.getElementById('authTabRegister').classList.toggle('active', isReg);
+        document.getElementById('authDisplayNameGroup').classList.toggle('hidden', !isReg);
+        document.getElementById('authSubmitBtn').textContent = isReg ? '注册并登录' : '立即登录';
+      }
+      document.getElementById('authTabLogin').onclick = () => setAuthMode('login');
+      document.getElementById('authTabRegister').onclick = () => setAuthMode('register');
+      document.getElementById('fillDemoUserBtn').onclick = () => {
+        setAuthMode('login');
+        document.getElementById('authUsername').value = 'user1';
+        document.getElementById('authPassword').value = '123456';
+      };
+
+      document.getElementById('authForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById('authError');
+        errEl.classList.add('hidden');
+        const username = document.getElementById('authUsername').value.trim();
+        const password = document.getElementById('authPassword').value;
+        const displayName = document.getElementById('authDisplayName').value.trim();
+        try {
+          if (authMode === 'register') {
+            await api.register({ username, password, role: 'customer', displayName: displayName || username });
+          } else {
+            await api.login({ username, password });
+          }
+          closeAuthSheet();
+          await loadMe();
+        } catch (err) {
+          errEl.textContent = err.message || '操作失败';
+          errEl.classList.remove('hidden');
+        }
+      });
+
+      syncContractsInfo();
+      loadMe();
+      loadStores();
     })();
   </script>
 </body>

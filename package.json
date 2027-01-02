@@ -7,6 +7,7 @@
     "test": "hardhat test",
     "node": "hardhat node",
     "deploy:local": "hardhat run scripts/deploy-order.js --network localhost",
+    "start": "node server/index.js",
     "serve": "node scripts/serve-frontend.js",
     "build:site": "hardhat compile && node scripts/build-site.js",
     "t6:rehearse": "hardhat compile && node scripts/verify-monad.js --local",

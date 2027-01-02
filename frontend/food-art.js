@@ -201,12 +201,34 @@
     "onchain-tea": "earl-milk"
   };
 
+  const DISH_NAME_MAP = [
+    [/宫保/, "gongbao"],
+    [/麻婆|豆腐/, "mapo"],
+    [/鱼香/, "yuxiang"],
+    [/酸梅/, "plum"],
+    [/牛肉堡|双层/, "double-beef"],
+    [/鸡腿堡|汉堡/, "crispy-chicken"],
+    [/薯条/, "truffle-fries"],
+    [/可乐/, "zero-cola"],
+    [/奶茶|伯爵/, "earl-milk"],
+    [/杨枝甘露|芒果/, "mango-pomelo"],
+    [/大福|抹茶/, "matcha-daifuku"],
+    [/美式|咖啡/, "iced-americano"],
+    [/米饭/, "rice"],
+  ];
+
   function getDishThumb(item, store) {
     const id = item && item.id;
     if (id && Object.hasOwn(DISH_ART, id)) {
       return buildDishSvg(DISH_ART[id]);
     }
-    const label = String((item && item.name) || (store && store.name) || "甄选美食").slice(0, 5);
+    const name = String((item && item.name) || "");
+    for (const [pattern, key] of DISH_NAME_MAP) {
+      if (pattern.test(name) && Object.hasOwn(DISH_ART, key)) {
+        return buildDishSvg(DISH_ART[key]);
+      }
+    }
+    const label = String(name || (store && store.name) || "甄选美食").slice(0, 5);
     return buildDishSvg({
       bg1: "#FFF3EB",
       bg2: "#FFE0C9",

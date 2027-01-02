@@ -201,10 +201,10 @@ describe("T0 前端", function () {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "web3-food-site-"));
     try {
       const files = buildSite(tmpDir);
-      expect(files).to.have.length(14);
+      expect(files).to.have.length(15);
       for (const required of [
         "index.html", "customer.html", "merchant.html", "rider.html", "admin.html",
-        "theme.css", "food-art.js", "config.js", "order-ui.js", "stores.js", "privacy.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
+        "theme.css", "food-art.js", "api-client.js", "config.js", "order-ui.js", "stores.js", "privacy.js", "order-abi.js", "ethers.umd.min.js", ".nojekyll",
       ]) {
         expect(files).to.include(required);
       }
@@ -232,7 +232,7 @@ describe("T0 前端", function () {
       expect(adminHtml).to.include(token);
     }
     const riderHtml = readFile("rider.html");
-    for (const token of ["reputationCard", "getRiderStats", "./privacy.js", "registerPrivacyKeyBtn", "decryptDeliveryInfoAction"]) {
+    for (const token of ["reputationCard", "getRiderStats", "./privacy.js", "registerPrivacyKeyBtn", "decryptDeliveryInfoAction", 'href="admin.html"']) {
       expect(riderHtml).to.include(token);
     }
     for (const name of ["customer.html", "merchant.html", "rider.html", "admin.html"]) {

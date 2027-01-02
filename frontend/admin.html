@@ -10,6 +10,7 @@
   <script src="./food-art.js"></script>
   <script src="./order-abi.js"></script>
   <script src="./order-ui.js"></script>
+  <script src="./api-client.js"></script>
 </head>
 <body class="role-admin">
 
@@ -24,8 +25,7 @@
       </div>
 
       <nav class="top-nav" aria-label="主导航">
-        <a href="index.html" data-chain-link>外卖首页</a>
-        <a href="customer.html">选店点餐</a>
+        <a href="index.html">外卖首页</a>
         <a href="merchant.html">商家端</a>
         <a href="rider.html">骑手端</a>
         <a class="active" href="admin.html">平台管理</a>
@@ -40,6 +40,48 @@
 </header>
 
 <div class="page-shell">
+<!-- ===== 平台业务运营后台（SQLite 动态数据） ===== -->
+<section class="card" id="bizAdminSection">
+  <div class="card-title">
+    <span>平台业务审核与订单总览（动态库）</span>
+    <button type="button" class="btn btn-sm btn-ghost hidden" id="bizAdminLogoutBtn" style="margin-left:auto">退出管理登录</button>
+  </div>
+  <div id="bizAdminLoginBox">
+    <form id="bizAdminLoginForm" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input class="form-input" id="bizAdminUser" placeholder="管理员账号" style="width:160px" required />
+      <input class="form-input" id="bizAdminPass" type="password" placeholder="密码" style="width:160px" required />
+      <button type="submit" class="btn btn-sm btn-primary">登录业务后台</button>
+      <button type="button" class="btn btn-sm btn-outline" id="fillDemoAdminBtn">一键填入演示账号</button>
+      <span id="bizAdminErr" style="font-size:12.5px;color:var(--danger)"></span>
+    </form>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px">演示管理员：<code>admin</code> / <code>123456</code>（下方链上金库面板可继续免登录查看）</div>
+  </div>
+  <div id="bizAdminPanel" class="hidden">
+    <div class="dashboard-grid" style="margin-bottom:14px">
+      <div class="dash-card"><div class="label">注册用户</div><div class="value" id="bizUserCount">0</div></div>
+      <div class="dash-card"><div class="label">入驻门店</div><div class="value" id="bizStoreCount">0</div></div>
+      <div class="dash-card"><div class="label">入驻骑手</div><div class="value" id="bizRiderCount">0</div></div>
+      <div class="dash-card"><div class="label">业务订单 / 待裁决</div><div class="value" id="bizOrderCount">0</div></div>
+    </div>
+    <div class="owner-forms" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-bottom:12px">
+      <div class="owner-form">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px">门店准入审核</div>
+        <div id="bizStoresList" style="font-size:12.5px"></div>
+      </div>
+      <div class="owner-form">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px">骑手准入审核</div>
+        <div id="bizRidersList" style="font-size:12.5px"></div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>单号</th><th>门店</th><th>顾客</th><th>金额</th><th>支付</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody id="bizOrdersBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
 <!-- Network Bar -->
 <div class="network-bar">
   <div class="network-info">
@@ -902,6 +944,106 @@ function addEvent(type, data, time) {
 refreshAll();
 setInterval(updateBlockNumber, 5000);
 setInterval(refreshAll, 10000);
+
+// --- 平台业务后台（SQLite 动态数据） ---
+(function initBizAdmin() {
+  const api = window.WEB3_FOOD_API;
+  const esc = api.esc;
+  async function loadBizOverview() {
+    try {
+      const me = await api.me();
+      if (!me.user || me.user.role !== 'admin') {
+        document.getElementById('bizAdminLoginBox').classList.remove('hidden');
+        document.getElementById('bizAdminPanel').classList.add('hidden');
+        document.getElementById('bizAdminLogoutBtn').classList.add('hidden');
+        return;
+      }
+      document.getElementById('bizAdminLoginBox').classList.add('hidden');
+      document.getElementById('bizAdminPanel').classList.remove('hidden');
+      document.getElementById('bizAdminLogoutBtn').classList.remove('hidden');
+      const data = await api.getAdminOverview();
+      document.getElementById('bizUserCount').textContent = String(data.stats.userCount);
+      document.getElementById('bizStoreCount').textContent = String(data.stats.storeCount);
+      document.getElementById('bizRiderCount').textContent = String(data.stats.riderCount);
+      document.getElementById('bizOrderCount').textContent = `${data.stats.totalOrders} / ${data.stats.disputedOrders}`;
+
+      document.getElementById('bizStoresList').innerHTML = (data.stores || []).map(s => `
+        <div style="padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span><strong>${esc(s.name)}</strong> (${s.dishCount}菜 · ${s.isOpen ? '营业' : '打烊'})</span>
+          <button type="button" class="btn btn-sm ${s.approved ? 'btn-ghost' : 'btn-accept'}" data-approve-store="${s.id}" data-next="${!s.approved}">${s.approved ? '下线' : '通过'}</button>
+        </div>`).join('') || '暂无门店';
+
+      document.getElementById('bizRidersList').innerHTML = (data.riders || []).map(r => `
+        <div style="padding:6px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span><strong>${esc(r.name)}</strong> (${esc(r.vehicle)} · ${r.online ? '在线' : '收工'})</span>
+          <button type="button" class="btn btn-sm ${r.approved ? 'btn-ghost' : 'btn-accept'}" data-approve-rider="${r.id}" data-next="${!r.approved}">${r.approved ? '停用' : '通过'}</button>
+        </div>`).join('') || '暂无骑手';
+
+      document.getElementById('bizOrdersBody').innerHTML = (data.orders || []).map(o => {
+        const sm = api.statusMeta(o.status);
+        const resolveBtns = o.status === 'disputed'
+          ? `<button type="button" class="btn btn-sm btn-ghost" data-res-ord="${o.id}" data-res="refund">退款</button> <button type="button" class="btn btn-sm btn-accept" data-res-ord="${o.id}" data-res="complete">结算</button>`
+          : '--';
+        return `<tr>
+          <td>${esc(o.orderNo)}</td>
+          <td>${esc(o.storeName)}</td>
+          <td>${esc(o.customerName)}</td>
+          <td>${esc(o.totalAmount)} ${esc(o.currency)}</td>
+          <td>${o.paymentMode === 'web3' ? 'Web3' : '演示'}</td>
+          <td><span class="status-badge ${sm.cls}">${sm.label}</span></td>
+          <td>${resolveBtns}</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="7" class="no-orders">暂无业务订单</td></tr>';
+
+      document.querySelectorAll('[data-approve-store]').forEach(btn => {
+        btn.onclick = async () => {
+          await api.setStoreApproval(btn.dataset.approveStore, btn.dataset.next === 'true');
+          loadBizOverview();
+        };
+      });
+      document.querySelectorAll('[data-approve-rider]').forEach(btn => {
+        btn.onclick = async () => {
+          await api.setRiderApproval(btn.dataset.approveRider, btn.dataset.next === 'true');
+          loadBizOverview();
+        };
+      });
+      document.querySelectorAll('[data-res-ord]').forEach(btn => {
+        btn.onclick = async () => {
+          await api.resolveAdminOrder(btn.dataset.resOrd, { resolution: btn.dataset.res });
+          loadBizOverview();
+        };
+      });
+    } catch {}
+  }
+
+  document.getElementById('fillDemoAdminBtn').onclick = () => {
+    document.getElementById('bizAdminUser').value = 'admin';
+    document.getElementById('bizAdminPass').value = '123456';
+  };
+  document.getElementById('bizAdminLoginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('bizAdminErr');
+    errEl.textContent = '';
+    try {
+      const res = await api.login({
+        username: document.getElementById('bizAdminUser').value.trim(),
+        password: document.getElementById('bizAdminPass').value,
+      });
+      if (res.user.role !== 'admin') {
+        await api.logout();
+        throw new Error('该账号不是平台管理员');
+      }
+      await loadBizOverview();
+    } catch (err) {
+      errEl.textContent = err.message;
+    }
+  });
+  document.getElementById('bizAdminLogoutBtn').onclick = async () => {
+    await api.logout();
+    await loadBizOverview();
+  };
+  loadBizOverview();
+})();
 </script>
 </body>
 </html>
