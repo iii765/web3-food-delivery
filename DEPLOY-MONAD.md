@@ -116,6 +116,13 @@
 - 协议费增加：`100000000000000` wei（`0.0001 MON`）
 - v3 状态与 `ReputationRegistry` 钩子实查：`orderCount() == 1`、`protocolFees() == 100000000000000` wei、`pendingWithdrawals(ZeroAddress) == 0`、商家（`0x9D1Df60dCD8258C023286E1dB725042b1E772435`）`acceptedCount == 1 / completedCount == 1 / timeoutCount == 0 / disputeCount == 0`、骑手（`0x3AcC3F2F7f11077444984ec81a8F0bc96D5BB5ce`）`completedCount == 1 / abandonedCount == 0 / timeoutCount == 0 / disputeCount == 0`，与预期完全一致。
 
+### 独立补充部署：`RiderRegistry`（2027-01-02）
+
+- **源码提交**：`1de6bc3`（分支 `feat/e-ui-overhaul`，仅新增独立 `contracts/RiderRegistry.sol`，既有 4 个 v3 合约地址不变）
+- **`RiderRegistry` 地址**：[`0xd7C295DBc8568526c435B0f0a5460419D7728830`](https://testnet.monadexplorer.com/address/0xd7C295DBc8568526c435B0f0a5460419D7728830)
+- **部署交易**：[`0x6a6b...16cd`](https://testnet.monadexplorer.com/tx/0x6a6b8c87db0738674516e41742b3328352328ad269b1bce7225b50c7df1716cd) · 区块 `93378491` · Gas `1199051` · 耗时 `4109 ms`
+- **前端同步**：已写入 `frontend/config.js` 的 `"10143".riderRegistryAddress`，并导出 `window.RIDER_REGISTRY_ABI`。
+
 ## 1. 部署前准备
 
 - [ ] 准备一个**专用部署钱包**，不要用主钱包私钥
@@ -170,3 +177,4 @@ curl -s -X POST https://testnet-rpc.monad.xyz \
 | 2026-12-17 | Monad 10143 | 0x21626a9980D22B389A93CC7367ad3CAf51F986c4 | `2d0c8ac` | T6 新版部署并完成 5 步真实订单核对（`protocolFees` = `0.0001 MON`） |
 | 2026-12-25 | Monad 10143 | 0x200aC08Dc70453fDEafC5f3c17b31B1E09783149 | `cc926d8` | v2 安全升级部署并完成 5 步实链与新接口核对（`protocolFees` = `0.0001 MON`） |
 | 2027-01-02 | Monad 10143 | 0x71003977FBb2AE4E50dd6c3Ae3dA8C6737881F3F | `811c638` | v3 四合约升级部署（附 `MerchantRegistry` `0xd05e...395F`、`ReputationRegistry` `0x60D0...e261`、`DeliveryVault` `0xef2f...8eea`），完成 5 步实链与信誉钩子核对（`protocolFees` = `0.0001 MON`） |
+| 2027-01-02 | Monad 10143 | 0xd7C295DBc8568526c435B0f0a5460419D7728830 | `1de6bc3` | 新增独立 `RiderRegistry` 骑手注册表合约（区块 `93378491`，gas `1199051`），不动既有 v3 四合约 |
